@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Вход в админ-панель — Uptime Status</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/app.css">
+    <style>
+        body {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            background-color: var(--bg-black);
+            font-family: 'Outfit', 'Inter', sans-serif;
+            padding: 20px;
+        }
+        .login-card {
+            width: 100%;
+            max-width: 380px;
+            background: #09090b;
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 36px 28px;
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.7);
+            text-align: center;
+            transition: border-color 0.3s ease;
+        }
+        .login-card:hover {
+            border-color: var(--border-color-hover);
+        }
+        .login-logo {
+            font-family: 'Outfit', sans-serif;
+            font-size: 24px;
+            font-weight: 700;
+            color: var(--color-text-title);
+            margin-bottom: 6px;
+            display: inline-block;
+            letter-spacing: -0.5px;
+        }
+        .login-logo span {
+            color: #6366f1;
+        }
+        .login-subtitle {
+            color: var(--color-text-muted);
+            font-size: 13px;
+            margin-bottom: 28px;
+            font-weight: 500;
+            text-transform: uppercase;
+            letter-spacing: 0.8px;
+        }
+        .form-group {
+            margin-bottom: 20px;
+            text-align: left;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        .form-group label {
+            font-size: 11px;
+            font-weight: 600;
+            color: var(--color-text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.8px;
+        }
+        .input-wrapper {
+            position: relative;
+            display: flex;
+            align-items: center;
+        }
+        .input-wrapper i {
+            position: absolute;
+            left: 14px;
+            color: var(--color-text-muted);
+            font-size: 14px;
+            pointer-events: none;
+            transition: color 0.2s ease;
+        }
+        .input-wrapper input {
+            width: 100%;
+            padding: 11px 16px 11px 40px;
+            background-color: #030303;
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            color: var(--color-text-main);
+            font-size: 14px;
+            font-family: inherit;
+            transition: all 0.2s ease;
+        }
+        .input-wrapper input:focus {
+            outline: none;
+            border-color: #6366f1;
+            background-color: #0a0a0c;
+            box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.15);
+        }
+        .input-wrapper input:focus + i {
+            color: #a5b4fc;
+        }
+        .btn-login {
+            width: 100%;
+            padding: 11px;
+            background: linear-gradient(135deg, #6366f1 0%, #4f46e5 100%);
+            border: none;
+            border-radius: 6px;
+            color: #ffffff;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            margin-top: 24px;
+        }
+        .btn-login:hover:not(:disabled) {
+            transform: translateY(-1px);
+            box-shadow: 0 4px 12px rgba(99, 102, 241, 0.25);
+        }
+        .btn-login:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+        .error-banner {
+            display: none;
+            background: var(--bg-banner-outage);
+            border: 1px solid var(--border-banner-outage);
+            color: var(--text-banner-outage);
+            padding: 10px 14px;
+            border-radius: 6px;
+            font-size: 13px;
+            margin-bottom: 20px;
+            text-align: left;
+            align-items: center;
+            gap: 10px;
+            animation: fadeIn 0.2s ease;
+        }
+        .error-banner.active {
+            display: flex;
+        }
+        .back-link {
+            display: inline-block;
+            margin-top: 24px;
+            font-size: 12px;
+            font-weight: 500;
+            color: var(--color-text-muted);
+            text-decoration: none;
+            transition: color 0.2s ease;
+        }
+        .back-link:hover {
+            color: var(--color-text-main);
+        }
+        .spinner {
+            width: 16px;
+            height: 16px;
+            border: 2px solid rgba(255, 255, 255, 0.3);
+            border-radius: 50%;
+            border-top-color: white;
+            animation: spin 0.8s linear infinite;
+            display: none;
+        }
+        .spinner.active {
+            display: inline-block;
+        }
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(-4px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+    </style>
+</head>
+<body>
+    <div class="login-card">
+        <div class="login-logo">Uptime <span>Status</span></div>
+        <div class="login-subtitle">Панель администратора</div>
+        
+        <div class="error-banner" id="error-banner">
+            <i class="fa-solid fa-circle-exclamation"></i>
+            <span id="error-message">Неверный пароль.</span>
+        </div>
+
+        <form id="login-form">
+            <div class="form-group">
+                <label for="password">Пароль доступа</label>
+                <div class="input-wrapper">
+                    <input type="password" id="password" required placeholder="Введите пароль...">
+                    <i class="fa-solid fa-lock"></i>
+                </div>
+            </div>
+            
+            <button type="submit" class="btn-login" id="submit-btn">
+                <span class="spinner" id="login-spinner"></span>
+                <span id="btn-text">Войти в панель</span>
+            </button>
+        </form>
+
+        <a href="/" class="back-link">
+            <i class="fa-solid fa-arrow-left"></i> Вернуться к мониторингу
+        </a>
+    </div>
+
+    <script>
+        const loginForm = document.getElementById("login-form");
+        const passwordInput = document.getElementById("password");
+        const errorBanner = document.getElementById("error-banner");
+        const errorMessage = document.getElementById("error-message");
+        const submitBtn = document.getElementById("submit-btn");
+        const btnText = document.getElementById("btn-text");
+        const spinner = document.getElementById("login-spinner");
+
+        // Fetch dynamic configuration
+        fetch("/api/status")
+            .then(r => r.json())
+            .then(data => {
+                if (data && data.config) {
+                    const title = data.config.title || "Uptime Monitor";
+                    document.title = `Вход в админ-панель — ${title}`;
+                    const logoEl = document.querySelector(".login-logo");
+                    if (logoEl) logoEl.textContent = title;
+                }
+            })
+            .catch(err => console.error("Error loading config:", err));
+
+        loginForm.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            
+            // Clear error state
+            errorBanner.classList.remove("active");
+            submitBtn.disabled = true;
+            spinner.classList.add("active");
+            btnText.textContent = "Проверка...";
+
+            try {
+                const response = await fetch("/api/admin/login", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify({ password: passwordInput.value })
+                });
+
+                const data = await response.json();
+                if (response.ok && data.success) {
+                    // Redirect to admin panel
+                    window.location.href = "/admin";
+                } else {
+                    errorMessage.textContent = data.error || "Не удалось войти.";
+                    errorBanner.classList.add("active");
+                    submitBtn.disabled = false;
+                    spinner.classList.remove("active");
+                    btnText.textContent = "Войти в панель";
+                }
+            } catch (error) {
+                errorMessage.textContent = "Ошибка сети. Попробуйте еще раз.";
+                errorBanner.classList.add("active");
+                submitBtn.disabled = false;
+                spinner.classList.remove("active");
+                btnText.textContent = "Войти в панель";
+            }
+        });
+    </script>
+</body>
+</html>

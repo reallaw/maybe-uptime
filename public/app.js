@@ -1,0 +1,1126 @@
+// Application State
+let monitorsData = [];
+let historyData = {}; // Store aggregated history globally
+let incidentsData = []; // Store incidents globally
+let dashboardConfig = null; // Store config globally
+let currentFilter = "all";
+let searchQuery = "";
+let countdownTime = 20;
+let timerInterval = null;
+let currentView = "d"; // "d" or "m"
+const CHECK_INTERVAL_SEC = 60;
+
+// DOM Elements
+const serversGrid = document.getElementById("servers-grid");
+const searchInput = document.getElementById("search-input");
+const filterButtons = document.querySelectorAll(".filter-btn");
+const manualRefreshBtn = document.getElementById("manual-refresh-btn");
+const sourceBadge = document.getElementById("source-badge");
+const sourceText = document.getElementById("source-text");
+const statusBanner = document.getElementById("status-banner");
+const bannerIconInner = document.getElementById("banner-icon-inner");
+const bannerTitle = document.getElementById("banner-title");
+const incidentsList = document.getElementById("incidents-list");
+
+// DOM Elements for Ticket / Issue Form
+const ticketModal = document.getElementById("ticket-modal");
+const openTicketModalBtn = document.getElementById("open-ticket-modal-btn");
+const closeTicketModalBtn = document.getElementById("close-ticket-modal-btn");
+const cancelTicketBtn = document.getElementById("cancel-ticket-btn");
+const ticketForm = document.getElementById("ticket-form");
+const formFields = document.getElementById("form-fields");
+const ticketSuccess = document.getElementById("ticket-success");
+const successCloseBtn = document.getElementById("success-close-btn");
+const submitTicketBtn = document.getElementById("submit-ticket-btn");
+const operatorChips = document.querySelectorAll("#operator-chips .chip");
+const deviceChips = document.querySelectorAll("#device-chips .chip");
+const ticketOperatorInput = document.getElementById("ticket-operator");
+const ticketDeviceInput = document.getElementById("ticket-device");
+const ticketServerSelect = document.getElementById("ticket-server");
+
+// Initialize Application
+function init() {
+    // Event Listeners
+    searchInput.addEventListener("input", handleSearch);
+    filterButtons.forEach(btn => btn.addEventListener("click", handleFilter));
+    manualRefreshBtn.addEventListener("click", triggerManualRefresh);
+
+    const viewButtons = document.querySelectorAll(".view-btn");
+    viewButtons.forEach(btn => btn.addEventListener("click", handleViewChange));
+
+    // Dismiss tooltip on clicking outside
+    document.addEventListener("click", (e) => {
+        if (!e.target.closest(".timeline-bar")) {
+            document.querySelectorAll(".timeline-bar").forEach(b => {
+                b.classList.remove("tooltip-active");
+            });
+            hideGlobalTooltip();
+        }
+    });
+
+    // Modal Event Listeners
+    if (openTicketModalBtn) openTicketModalBtn.addEventListener("click", openModal);
+    if (closeTicketModalBtn) closeTicketModalBtn.addEventListener("click", closeModal);
+    if (cancelTicketBtn) cancelTicketBtn.addEventListener("click", closeModal);
+    if (successCloseBtn) successCloseBtn.addEventListener("click", closeModal);
+
+    // Close modal on Escape key press
+    document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && ticketModal && ticketModal.classList.contains("active")) {
+            closeModal();
+        }
+    });
+
+    // Close modal when clicking outside card
+    if (ticketModal) {
+        ticketModal.addEventListener("click", (e) => {
+            if (e.target === ticketModal) {
+                closeModal();
+            }
+        });
+    }
+
+    if (ticketForm) {
+        ticketForm.addEventListener("submit", handleTicketSubmit);
+    }
+
+    // Custom Chip Event Listeners
+    operatorChips.forEach(chip => {
+        chip.addEventListener("click", () => {
+            operatorChips.forEach(c => c.classList.remove("selected"));
+            chip.classList.add("selected");
+            ticketOperatorInput.value = chip.dataset.value;
+            document.getElementById("operator-chips").parentElement.classList.remove("invalid");
+        });
+    });
+
+    deviceChips.forEach(chip => {
+        chip.addEventListener("click", () => {
+            deviceChips.forEach(c => c.classList.remove("selected"));
+            chip.classList.add("selected");
+            ticketDeviceInput.value = chip.dataset.value;
+            document.getElementById("device-chips").parentElement.classList.remove("invalid");
+        });
+    });
+
+    // Clear validation borders on input
+    const clientInput = document.getElementById("ticket-client");
+    if (clientInput) {
+        clientInput.addEventListener("input", (e) => {
+            e.target.parentElement.classList.remove("invalid");
+        });
+    }
+    if (ticketServerSelect) {
+        ticketServerSelect.addEventListener("change", (e) => {
+            e.target.parentElement.classList.remove("invalid");
+        });
+    }
+    const descInput = document.getElementById("ticket-description");
+    if (descInput) {
+        descInput.addEventListener("input", (e) => {
+            e.target.parentElement.classList.remove("invalid");
+        });
+    }
+
+    // Initial Fetch
+    fetchStatus().then(() => {
+        if (dashboardConfig && (dashboardConfig.defaultView === "d" || dashboardConfig.defaultView === "m")) {
+            currentView = dashboardConfig.defaultView;
+            const viewButtons = document.querySelectorAll(".view-btn");
+            viewButtons.forEach(btn => {
+                if (btn.dataset.view === currentView) {
+                    btn.classList.add("active");
+                } else {
+                    btn.classList.remove("active");
+                }
+            });
+            renderMonitors();
+        }
+    }).finally(() => {
+        resetTimer();
+    });
+}
+
+// Helper to clean up technical monitor names into country names with ISO codes for flags
+function formatMonitorName(name) {
+    if (!name) return { name: "", code: "" };
+    const nameUpper = name.trim().toUpperCase();
+
+    // Dynamic config mapping
+    if (window.dashboardConfig && Array.isArray(window.dashboardConfig.monitorMap)) {
+        for (const item of window.dashboardConfig.monitorMap) {
+            const patternUpper = item.pattern.trim().toUpperCase();
+            if (nameUpper.includes(patternUpper)) {
+                return { name: item.name, code: item.code || "" };
+            }
+        }
+    }
+
+    // Hardcoded defaults fallback
+    if (nameUpper.includes("DE 443") || nameUpper === "DE" || nameUpper.includes("DE")) {
+        return { name: "Германия", code: "de" };
+    }
+    if (nameUpper.includes("FL 443") || nameUpper === "FL" || nameUpper.includes("FL")) {
+        return { name: "Финляндия", code: "fi" };
+    }
+    if (nameUpper.includes("NL 443") || nameUpper === "NL" || nameUpper.includes("NL")) {
+        return { name: "Нидерланды", code: "nl" };
+    }
+    if (nameUpper.includes("SW 443") || nameUpper === "SW" || nameUpper.includes("SW")) {
+        return { name: "Швеция", code: "se" };
+    }
+    return { name: name, code: "" };
+}
+
+// Fetch Status from Express API Gateway (proxies Gatus)
+async function fetchStatus() {
+    showLoading();
+
+    try {
+        const response = await fetch("/api/status");
+        let statusData;
+        try {
+            statusData = await response.json();
+        } catch (e) {
+            throw new Error("Не удалось разобрать JSON-ответ сервера.");
+        }
+
+        if (response.ok && statusData && statusData.success) {
+            monitorsData = statusData.monitors;
+            historyData = statusData.history || {}; // Store aggregated history globally
+            incidentsData = statusData.incidents || []; // Store incidents globally
+            
+            dashboardConfig = statusData.config || null;
+            window.dashboardConfig = dashboardConfig;
+
+            // Apply configuration dynamically
+            if (dashboardConfig) {
+                if (dashboardConfig.title) {
+                    document.title = dashboardConfig.title;
+                    const titleEl = document.getElementById("dashboard-title");
+                    if (titleEl) titleEl.textContent = dashboardConfig.title;
+                }
+                if (dashboardConfig.footerText) {
+                    const footerP = document.querySelector(".status-footer p:first-child");
+                    if (footerP) footerP.textContent = dashboardConfig.footerText;
+                }
+                const reportBtn = document.getElementById("open-ticket-modal-btn");
+                if (reportBtn) {
+                    if (dashboardConfig.showReportBtn === false) {
+                        reportBtn.style.display = "none";
+                    } else {
+                        reportBtn.style.display = "flex";
+                    }
+                }
+            }
+
+            updateSourceBadge(statusData.source);
+            renderMonitors();
+            updateOverallStatusBanner();
+            renderIncidents(statusData.incidents);
+            populateServerDropdown();
+        } else {
+            const msg = statusData && statusData.message ? statusData.message : `Ошибка: Статус ${response.status}`;
+            throw new Error(msg);
+        }
+    } catch (error) {
+        console.error("Error fetching status logs:", error);
+        showErrorBanner(error.message);
+    }
+}
+
+// Show skeletons while loading
+function showLoading() {
+    serversGrid.innerHTML = `
+        <div class="skeleton-row"></div>
+        <div class="skeleton-row"></div>
+        <div class="skeleton-row"></div>
+    `;
+}
+
+// Update source badge (Gatus Live vs Demo Mode)
+function updateSourceBadge(source) {
+    sourceBadge.className = "source-badge";
+    if (source.includes("uptime-kuma") || source === "gatus") {
+        sourceBadge.classList.add("live");
+        sourceText.textContent = "Онлайн";
+        sourceBadge.title = "Прямое подключение";
+    } else {
+        sourceBadge.classList.add("demo");
+        sourceText.textContent = "Демо-режим";
+        sourceBadge.title = "...";
+    }
+}
+
+// Update System Header banner based on active states and incident severities
+function updateOverallStatusBanner() {
+    const activeIncidents = incidentsData.filter(inc => inc.status !== "resolved");
+    let maxSeverityVal = 0;
+    let maxSeverityInc = null;
+
+    const severityValues = {
+        "operational": 0,
+        "maintenance": 1,
+        "degraded": 2,
+        "partial_outage": 3,
+        "major_outage": 4
+    };
+
+    activeIncidents.forEach(inc => {
+        const val = severityValues[inc.severity] || 0;
+        if (val > maxSeverityVal) {
+            maxSeverityVal = val;
+            maxSeverityInc = inc;
+        }
+    });
+
+    statusBanner.className = "status-banner";
+
+    if (maxSeverityVal >= 4) {
+        statusBanner.classList.add("outage");
+        bannerIconInner.className = "fa-solid fa-triangle-exclamation";
+        bannerTitle.textContent = maxSeverityInc ? `Критический сбой: ${maxSeverityInc.title}` : "Критический сбой в работе систем";
+    } else if (maxSeverityVal === 3) {
+        statusBanner.classList.add("warning");
+        bannerIconInner.className = "fa-solid fa-circle-info";
+        bannerTitle.textContent = maxSeverityInc ? `Частичный сбой: ${maxSeverityInc.title}` : "Обнаружены частичные сбои в работе сети";
+    } else if (maxSeverityVal === 2) {
+        statusBanner.classList.add("warning");
+        bannerIconInner.className = "fa-solid fa-circle-info";
+        bannerTitle.textContent = maxSeverityInc ? `Снижена скорость: ${maxSeverityInc.title}` : "Наблюдается снижение производительности";
+    } else if (maxSeverityVal === 1) {
+        statusBanner.classList.add("maint");
+        bannerIconInner.className = "fa-solid fa-screwdriver-wrench";
+        bannerTitle.textContent = maxSeverityInc ? `Техработы: ${maxSeverityInc.title}` : "Проводится плановое обслуживание некоторых серверов";
+    } else {
+        // Fallback to offline monitors count check if no active incidents override it
+        const activeMonitors = monitorsData.filter(m => m.active);
+        const totalActive = activeMonitors.length;
+        const offlineCount = activeMonitors.filter(m => m.status === 0).length;
+        const maintCount = activeMonitors.filter(m => m.status === 3).length;
+
+        if (offlineCount === 0 && maintCount === 0) {
+            statusBanner.classList.add("operational");
+            bannerIconInner.className = "fa-solid fa-check";
+            bannerTitle.textContent = "Все системы работают исправно";
+        } else if (offlineCount > 0 && offlineCount < totalActive) {
+            statusBanner.className = "status-banner warning";
+            bannerIconInner.className = "fa-solid fa-circle-info";
+            bannerTitle.textContent = `Обнаружены частичные сбои (недоступно серверов: ${offlineCount})`;
+        } else if (offlineCount === totalActive && totalActive > 0) {
+            statusBanner.className = "status-banner outage";
+            bannerIconInner.className = "fa-solid fa-triangle-exclamation";
+            bannerTitle.textContent = "Критический сбой в работе систем";
+        } else {
+            statusBanner.classList.add("operational");
+            bannerIconInner.className = "fa-solid fa-check";
+            bannerTitle.textContent = "Проводится плановое обслуживание некоторых серверов";
+        }
+    }
+}
+
+// Show Error layout
+function showErrorBanner(message) {
+    serversGrid.innerHTML = `
+        <div class="error-container" style="text-align: center; padding: 48px 24px;">
+            <i class="fa-solid fa-circle-exclamation" style="font-size: 42px; color: var(--color-down); margin-bottom: 16px; display: inline-block;"></i>
+            <h3 style="color: var(--color-text-title); font-size: 16px; font-weight: 600; margin-bottom: 8px;">Не удалось загрузить статус систем</h3>
+            <p style="color: var(--color-text-muted); font-size: 13px; max-width: 450px; margin: 0 auto 20px auto; line-height: 1.5;">${message || "Не удалось установить соединение с сервером мониторинга."}</p>
+            <button onclick="triggerManualRefresh()" style="background: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.2); color: var(--color-down); padding: 8px 18px; border-radius: 6px; font-size: 12px; font-weight: 500; cursor: pointer; transition: all 0.2s ease;" onmouseover="this.style.background='rgba(239, 68, 68, 0.15)'" onmouseout="this.style.background='rgba(239, 68, 68, 0.1)'">Повторить попытку</button>
+        </div>
+    `;
+    statusBanner.className = "status-banner outage";
+    bannerIconInner.className = "fa-solid fa-triangle-exclamation";
+    bannerTitle.textContent = "Ошибка получения данных от бэкенда";
+}
+
+// Render service timelines
+function renderMonitors() {
+    let filtered = monitorsData;
+
+    // Filter by tab
+    if (currentFilter === "online") {
+        filtered = filtered.filter(m => m.status === 1);
+    } else if (currentFilter === "offline") {
+        filtered = filtered.filter(m => m.status === 0);
+    } else if (currentFilter === "maintenance") {
+        filtered = filtered.filter(m => m.status === 3);
+    }
+
+    // Filter by search query
+    if (searchQuery.trim() !== "") {
+        const query = searchQuery.toLowerCase();
+        filtered = filtered.filter(m => {
+            const formatted = formatMonitorName(m.name);
+            return (m.name && m.name.toLowerCase().includes(query)) ||
+                   (formatted && formatted.name && formatted.name.toLowerCase().includes(query)) ||
+                   (m.type && m.type.toLowerCase().includes(query)) ||
+                   (m.msg && m.msg.toLowerCase().includes(query));
+        });
+    }
+
+    if (filtered.length === 0) {
+        serversGrid.innerHTML = `
+            <div style="text-align: center; padding: 60px; color: var(--color-text-muted); font-size: 13px;">
+                <p>Нет серверов, соответствующих заданным критериям.</p>
+            </div>
+        `;
+        return;
+    }
+
+    serversGrid.innerHTML = "";
+    filtered.forEach(monitor => {
+        const row = createMonitorRow(monitor);
+        serversGrid.appendChild(row);
+    });
+}
+
+// Generate Google-style horizontal row with 90 timeline bars using real heartbeat history
+function createMonitorRow(monitor) {
+    const row = document.createElement("div");
+    row.className = "service-row";
+
+    // Detect highest active incident severity affecting this monitor
+    const activeIncidents = incidentsData.filter(inc => inc.status !== "resolved");
+    let maxMonitorSeverity = null;
+    let maxMonitorSeverityVal = 0;
+
+    const severityValues = {
+        "operational": 0,
+        "maintenance": 1,
+        "degraded": 2,
+        "partial_outage": 3,
+        "major_outage": 4
+    };
+
+    activeIncidents.forEach(inc => {
+        if (inc.affectedServers && (inc.affectedServers.includes(monitor.id) || inc.affectedServers.includes(monitor.name))) {
+            const val = severityValues[inc.severity] || 0;
+            if (val > maxMonitorSeverityVal) {
+                maxMonitorSeverityVal = val;
+                maxMonitorSeverity = inc.severity;
+            }
+        }
+    });
+
+    if (maxMonitorSeverity) {
+        row.classList.add(`severity-border-${maxMonitorSeverity}`);
+    }
+
+    // Status formatting
+    let statusClass = "offline";
+    let statusText = "Недоступен";
+    if (monitor.status === 1) {
+        statusClass = "online";
+        statusText = "Работает";
+    } else if (monitor.status === 2) {
+        statusClass = "pending";
+        statusText = "Проверка";
+    } else if (monitor.status === 3) {
+        statusClass = "maint";
+        statusText = "Техработы";
+    }
+
+    const checkDate = new Date(monitor.lastChecked);
+    const timeString = checkDate.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    const tzLabel = getLocalTimezoneLabel(checkDate);
+    const tzDisplay = tzLabel ? ` (${tzLabel})` : "";
+
+    // Timeline bars (grouped daily/monthly)
+    let barsHtml = "";
+    const monitorHistory = historyData[monitor.id] || { day: [], month: [] };
+    const intervals = currentView === "d" ? monitorHistory.day : monitorHistory.month;
+
+    intervals.forEach(item => {
+        let barStatusClass = "no-data";
+        let dataAttributes = "";
+
+        if (currentView === "d") {
+            // Day item: slot, status, downMin
+            if (item.status === "up") barStatusClass = "up";
+            else if (item.status === "down") barStatusClass = "down";
+            else barStatusClass = "no-data";
+
+            let slotName = item.slot;
+            if (item.time) {
+                const localDate = new Date(item.time);
+                const hoursStr = String(localDate.getHours()).padStart(2, '0');
+                const minsStr = String(localDate.getMinutes()).padStart(2, '0');
+                slotName = `${hoursStr}:${minsStr}`;
+            }
+
+            dataAttributes = `data-slot="${slotName}" data-status="${item.status}" data-down-min="${item.downMin}"`;
+        } else {
+            // Month item: date, uptime, downMin
+            const uptime = item.uptime;
+            if (uptime === null) {
+                barStatusClass = "no-data";
+            } else if (uptime === 100) {
+                barStatusClass = "up";
+            } else if (uptime >= 95) {
+                barStatusClass = "warning";
+            } else {
+                barStatusClass = "down";
+            }
+
+            dataAttributes = `data-date="${item.date}" data-uptime="${uptime !== null ? uptime : 'нет данных'}" data-down-min="${item.downMin}"`;
+        }
+
+        barsHtml += `
+            <div class="timeline-bar ${barStatusClass}"
+                 ${dataAttributes}>
+            </div>`;
+    });
+
+    const labelLeft = currentView === "m" ? "60 дней назад" : "24 часа назад";
+
+    const nameInfo = formatMonitorName(monitor.name);
+    const flagHtml = nameInfo.code
+        ? `<img src="https://flagcdn.com/w20/${nameInfo.code}.png" class="flag-icon" alt="${nameInfo.code}"> `
+        : "";
+
+    let severityBadgeHtml = "";
+    if (maxMonitorSeverity) {
+        let sevLabel = "Сбой";
+        if (maxMonitorSeverity === "maintenance") sevLabel = "Техработы";
+        if (maxMonitorSeverity === "degraded") sevLabel = "Замедление";
+        if (maxMonitorSeverity === "partial_outage") sevLabel = "Нестабилен";
+        if (maxMonitorSeverity === "major_outage") sevLabel = "Отключен";
+        severityBadgeHtml = `<span class="server-severity-badge ${maxMonitorSeverity}">${sevLabel}</span>`;
+    }
+
+    const uptime1dStr = monitor.uptime1d !== undefined ? monitor.uptime1d.toFixed(2) : "100.00";
+    const uptime60dStr = monitor.uptime60d !== undefined ? monitor.uptime60d.toFixed(2) : (monitor.uptime30d !== undefined ? monitor.uptime30d.toFixed(2) : "100.00");
+
+    row.innerHTML = `
+        <div class="service-info-line">
+            <span class="service-name">${flagHtml}${nameInfo.name} ${severityBadgeHtml}</span>
+            <span class="service-status-text ${statusClass}">${statusText}</span>
+        </div>
+        
+        <div class="timeline-bars">
+            ${barsHtml}
+        </div>
+        
+        <div class="timeline-labels">
+            <span>${labelLeft}</span>
+            <div class="uptime-stats">
+                <span>1 день: <strong>${uptime1dStr}%</strong></span>
+                <span class="separator">|</span>
+                <span>60 дней: <strong>${uptime60dStr}%</strong></span>
+            </div>
+            <span>Сейчас</span>
+        </div>
+
+        <div class="service-details">
+            <div class="details-grid">
+                <div class="details-item">
+                    <span>Тип проверки:</span>
+                    <span>${monitor.type.toUpperCase()}</span>
+                </div>
+                <div class="details-item">
+                    <span>Текущий пинг:</span>
+                    <span>${monitor.ping !== null ? `${monitor.ping} ms` : "—"}</span>
+                </div>
+                <div class="details-item">
+                    <span>Последний ответ:</span>
+                    <span>${monitor.msg || "Соединение стабильно"}</span>
+                </div>
+                <div class="details-item">
+                    <span>Время проверки:</span>
+                    <span>${timeString}${tzDisplay}</span>
+                </div>
+            </div>
+        </div>
+    `;
+
+    // Attach hover and click/touch events to the bars
+    const bars = row.querySelectorAll(".timeline-bar");
+    bars.forEach(bar => {
+        bar.addEventListener("mouseenter", showGlobalTooltip);
+        bar.addEventListener("mouseleave", hideGlobalTooltip);
+
+        bar.addEventListener("click", (e) => {
+            e.stopPropagation();
+
+            const isTooltipActive = bar.classList.contains("tooltip-active");
+
+            document.querySelectorAll(".timeline-bar").forEach(b => {
+                b.classList.remove("tooltip-active");
+            });
+
+            if (!isTooltipActive) {
+                bar.classList.add("tooltip-active");
+                showGlobalTooltip(e);
+            } else {
+                hideGlobalTooltip();
+            }
+        });
+    });
+
+    // Click handler to toggle expanded details drawer
+    row.addEventListener("click", (e) => {
+        if (e.target.closest(".timeline-bars") || e.target.closest(".timeline-bar")) return;
+        row.classList.toggle("expanded");
+    });
+
+    return row;
+}
+
+// Automatically detect downtime outages from heartbeat series
+function getOutageIncidents() {
+    const outages = [];
+
+    for (const monitorId in heartbeatsData) {
+        const hbList = heartbeatsData[monitorId] || [];
+        const monitor = monitorsData.find(m => String(m.id) === String(monitorId));
+        if (!monitor) continue;
+
+        const nameInfo = formatMonitorName(monitor.name);
+        const cleanedName = nameInfo.name;
+        let inOutage = false;
+        let outageStart = null;
+
+        for (let i = 0; i < hbList.length; i++) {
+            const hb = hbList[i];
+            if (hb.status === 0) {
+                if (!inOutage) {
+                    inOutage = true;
+                    outageStart = new Date(hb.time);
+                }
+            } else {
+                if (inOutage) {
+                    inOutage = false;
+                    const outageEnd = new Date(hb.time);
+                    outages.push({
+                        monitorName: cleanedName,
+                        start: outageStart,
+                        end: outageEnd,
+                        resolved: true
+                    });
+                }
+            }
+        }
+
+        // If currently still down at the end of the history
+        if (inOutage) {
+            outages.push({
+                monitorName: cleanedName,
+                start: outageStart,
+                end: null,
+                resolved: false
+            });
+        }
+    }
+
+    // Sort outages by start date descending
+    outages.sort((a, b) => b.start - a.start);
+    return outages;
+}
+
+function renderIncidents(incidents) {
+    const active = (incidents || []).filter(inc => inc.status !== "resolved");
+    const resolved = (incidents || []).filter(inc => inc.status === "resolved");
+
+    const severityLabels = {
+        'operational': 'Operational',
+        'maintenance': 'Maintenance',
+        'degraded': 'Degraded',
+        'partial_outage': 'Partial Outage',
+        'major_outage': 'Major Outage'
+    };
+
+    const statusLabels = {
+        'investigating': 'Investigating',
+        'identified': 'Identified',
+        'monitoring': 'Monitoring',
+        'resolved': 'Resolved'
+    };
+
+    let activeHtml = "";
+    if (active.length > 0) {
+        active.forEach(inc => {
+            let serversText = "";
+            if (inc.affectedServers && inc.affectedServers.length > 0) {
+                serversText = `<div class="inc-card-servers"><i class="fa-solid fa-server"></i> Затронутые серверы: ${inc.affectedServers.map(sid => {
+                    const s = monitorsData.find(srv => String(srv.id) === String(sid));
+                    return s ? formatMonitorName(s.name).name : sid;
+                }).join(", ")}</div>`;
+            }
+
+            let updatesHtml = "";
+            if (inc.updates && inc.updates.length > 0) {
+                const sortedUpdates = [...inc.updates].sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+                updatesHtml = `
+                    <div class="inc-card-updates">
+                        <div class="updates-title">Обновления инцидента:</div>
+                        ${sortedUpdates.map(u => {
+                    const date = new Date(u.timestamp);
+                    const timeStr = date.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
+                    const dateStr = date.toLocaleDateString("ru-RU", { day: "numeric", month: "short" });
+                    const displayStatus = statusLabels[u.status] || u.status.toUpperCase();
+                    const tzLabel = getLocalTimezoneLabel(date);
+                    const tzSuffix = tzLabel ? ` (${tzLabel})` : "";
+                    return `
+                                <div class="update-item-block">
+                                    <span class="update-meta">${dateStr} ${timeStr}${tzSuffix} — статус: <strong>${displayStatus}</strong></span>
+                                    <span class="update-text">${escapeHTML(u.message)}</span>
+                                </div>
+                            `;
+                }).join("")}
+                    </div>
+                `;
+            }
+
+            const sevLabel = severityLabels[inc.severity] || inc.severity.replace("_", " ");
+
+            activeHtml += `
+                <div class="active-incident-card ${inc.severity}">
+                    <div class="inc-card-header">
+                        <span class="inc-card-title">${escapeHTML(inc.title)}</span>
+                        <span class="severity-badge ${inc.severity}">${sevLabel}</span>
+                    </div>
+                    <p class="inc-card-content">${escapeHTML(inc.content)}</p>
+                    ${serversText}
+                    ${updatesHtml}
+                </div>
+            `;
+        });
+    }
+
+    // Group resolved incidents by day (max 5 days)
+    const today = new Date();
+    const daysCount = 5;
+    let daysHtml = "";
+
+    for (let dayOffset = 0; dayOffset < daysCount; dayOffset++) {
+        const currentDate = new Date();
+        currentDate.setDate(today.getDate() - dayOffset);
+
+        // Format date: "12 июня 2026 г."
+        const day = currentDate.getDate();
+        const months = [
+            "января", "февраля", "марта", "апреля", "мая", "июня",
+            "июля", "августа", "сентября", "октября", "ноября", "декабря"
+        ];
+        const month = months[currentDate.getMonth()];
+        const year = currentDate.getFullYear();
+        const dateStr = `${day} ${month} ${year} г.`;
+
+        let dayIncidentsHtml = "";
+
+        resolved.forEach(inc => {
+            const incDate = new Date(inc.createdAt || inc.createdDate);
+            if (incDate.toDateString() === currentDate.toDateString()) {
+                const timeStr = incDate.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
+                const tzLabel = getLocalTimezoneLabel(incDate);
+                const tzSuffix = tzLabel ? ` (${tzLabel})` : "";
+                dayIncidentsHtml += `
+                    <div class="resolved-incident-item">
+                        <div class="resolved-header">
+                            <span class="resolved-title">${escapeHTML(inc.title)}</span>
+                            <span class="resolved-time">${timeStr}${tzSuffix}</span>
+                        </div>
+                        <p class="resolved-desc">${escapeHTML(inc.content)}</p>
+                    </div>
+                `;
+            }
+        });
+
+        daysHtml += `
+            <div class="incident-day">
+                <div class="incident-date">${dateStr}</div>
+                ${dayIncidentsHtml || `<div class="no-incidents">В этот день инцидентов не зарегистрировано.</div>`}
+            </div>
+        `;
+    }
+
+    const incidentsList = document.getElementById("incidents-list");
+    if (incidentsList) {
+        incidentsList.innerHTML = `
+            ${activeHtml ? `<div class="active-incidents-section"><h3 class="section-subtitle">Активные инциденты</h3>${activeHtml}</div>` : ""}
+            <div class="resolved-incidents-section" style="margin-top: 24px;">
+                ${daysHtml}
+            </div>
+        `;
+    }
+}
+
+// Handle Search Query
+function handleSearch(e) {
+    searchQuery = e.target.value;
+    renderMonitors();
+}
+
+// Handle Tab Filtering
+function handleFilter(e) {
+    const btn = e.target.closest(".filter-btn");
+    if (!btn) return;
+    const clickedFilter = btn.dataset.filter;
+    
+    if (currentFilter === clickedFilter) {
+        // Toggle off: clicked the already active filter, clear filter
+        currentFilter = "all";
+        btn.classList.remove("active");
+    } else {
+        // Toggle on: remove active from others, make clicked active
+        filterButtons.forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        currentFilter = clickedFilter;
+    }
+    renderMonitors();
+}
+
+// Handle View Resolution (d/m) Selection
+function handleViewChange(e) {
+    const viewButtons = document.querySelectorAll(".view-btn");
+    viewButtons.forEach(btn => btn.classList.remove("active"));
+    e.target.classList.add("active");
+    currentView = e.target.dataset.view;
+    renderMonitors();
+}
+
+// Control Auto-Refresh Countdowns
+function resetTimer() {
+    if (timerInterval) clearInterval(timerInterval);
+
+    const intervalSec = (dashboardConfig && dashboardConfig.refreshInterval) || 30;
+    countdownTime = intervalSec;
+
+    timerInterval = setInterval(() => {
+        countdownTime--;
+
+        if (countdownTime <= 0) {
+            fetchStatus();
+            countdownTime = intervalSec;
+        }
+    }, 1000);
+}
+
+// Manual Refresh
+function triggerManualRefresh() {
+    manualRefreshBtn.classList.add("spinning");
+    fetchStatus().finally(() => {
+        setTimeout(() => {
+            manualRefreshBtn.classList.remove("spinning");
+        }, 600);
+    });
+    resetTimer();
+}
+
+// Populate the Server select dropdown in form
+function populateServerDropdown() {
+    if (!ticketServerSelect) return;
+
+    // Remember currently selected value
+    const currentVal = ticketServerSelect.value;
+
+    ticketServerSelect.innerHTML = `
+        <option value="" disabled>Выберите сервер...</option>
+        <option value="all">Все серверы / Не знаю</option>
+    `;
+
+    monitorsData.forEach(monitor => {
+        const nameInfo = formatMonitorName(monitor.name);
+        const option = document.createElement("option");
+        option.value = monitor.id;
+        option.textContent = nameInfo.name;
+        ticketServerSelect.appendChild(option);
+    });
+
+    // Reapply previously selected value if it still exists
+    if (currentVal) {
+        ticketServerSelect.value = currentVal;
+    } else {
+        ticketServerSelect.value = "";
+    }
+}
+
+// Open reporting modal
+function openModal() {
+    populateServerDropdown();
+
+    // Reset form elements
+    ticketForm.reset();
+    operatorChips.forEach(c => c.classList.remove("selected"));
+    deviceChips.forEach(c => c.classList.remove("selected"));
+    ticketOperatorInput.value = "";
+    ticketDeviceInput.value = "";
+
+    // Clear validation error classes
+    document.querySelectorAll("#ticket-form .form-group").forEach(g => g.classList.remove("invalid"));
+
+    // Toggle screens
+    formFields.classList.remove("hidden");
+    ticketSuccess.classList.add("hidden");
+
+    // Show Modal
+    ticketModal.classList.add("active");
+    document.body.style.overflow = "hidden"; // Prevent background scrolling
+}
+
+// Close reporting modal
+function closeModal() {
+    ticketModal.classList.remove("active");
+    document.body.style.overflow = "";
+}
+
+// Handle ticket form submission
+async function handleTicketSubmit(e) {
+    e.preventDefault();
+
+    let isValid = true;
+
+    // Client Validation
+    const clientInput = document.getElementById("ticket-client");
+    const clientVal = clientInput ? clientInput.value.trim() : "";
+    if (!clientVal) {
+        clientInput.parentElement.classList.add("invalid");
+        isValid = false;
+    }
+
+    // Operator Validation
+    const operatorVal = ticketOperatorInput.value;
+    if (!operatorVal) {
+        document.getElementById("operator-chips").parentElement.classList.add("invalid");
+        isValid = false;
+    }
+
+    // Device Validation
+    const deviceVal = ticketDeviceInput.value;
+    if (!deviceVal) {
+        document.getElementById("device-chips").parentElement.classList.add("invalid");
+        isValid = false;
+    }
+
+    // Server Validation
+    const serverVal = ticketServerSelect.value;
+    if (!serverVal) {
+        ticketServerSelect.parentElement.classList.add("invalid");
+        isValid = false;
+    }
+
+    // Description Validation
+    const descInput = document.getElementById("ticket-description");
+    const descVal = descInput ? descInput.value.trim() : "";
+    if (!descVal) {
+        descInput.parentElement.classList.add("invalid");
+        isValid = false;
+    }
+
+    if (!isValid) return;
+
+    // Loading State
+    const btnText = submitTicketBtn.querySelector(".btn-text");
+    const btnLoader = submitTicketBtn.querySelector(".btn-loader");
+
+    submitTicketBtn.disabled = true;
+    if (btnText) btnText.classList.add("hidden");
+    if (btnLoader) btnLoader.classList.remove("hidden");
+
+    // Find Server Name
+    let serverName = "Все серверы";
+    if (serverVal !== "all") {
+        const found = monitorsData.find(m => String(m.id) === String(serverVal));
+        if (found) {
+            const nameInfo = formatMonitorName(found.name);
+            serverName = nameInfo.name;
+        }
+    }
+
+    const websiteInput = document.getElementById("ticket-website");
+    const websiteVal = websiteInput ? websiteInput.value : "";
+
+    try {
+        const response = await fetch("/api/tickets", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+                client: clientVal,
+                operator: operatorVal,
+                device: deviceVal,
+                serverId: serverVal === "all" ? null : serverVal,
+                serverName: serverName,
+                description: descVal,
+                website: websiteVal
+            })
+        });
+
+        const data = await response.json();
+        if (response.ok && data.success) {
+            // Success view
+            formFields.classList.add("hidden");
+            ticketSuccess.classList.remove("hidden");
+        } else {
+            alert(data.error || "Не удалось сохранить обращение.");
+        }
+    } catch (error) {
+        console.error("Error submitting ticket:", error);
+        alert("Произошла сетевая ошибка. Проверьте интернет-соединение.");
+    } finally {
+        submitTicketBtn.disabled = false;
+        if (btnText) btnText.classList.add("hidden");
+        if (btnLoader) btnLoader.classList.add("hidden");
+    }
+}
+
+// Helper to calculate end slot time (+30 minutes)
+function getSlotEnd(slot) {
+    const parts = slot.split(':');
+    if (parts.length !== 2) return slot;
+    let h = parseInt(parts[0], 10);
+    let m = parseInt(parts[1], 10);
+    m += 30;
+    if (m >= 60) {
+        m -= 60;
+        h += 1;
+        if (h >= 24) {
+            h -= 24;
+        }
+    }
+    return `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}`;
+}
+
+// Helper to format "YYYY-MM-DD" to e.g. "14 мая"
+function formatMonthDate(dateStr) {
+    const parts = dateStr.split('-');
+    if (parts.length !== 3) return dateStr;
+    const day = parseInt(parts[2], 10);
+    const monthIndex = parseInt(parts[1], 10) - 1;
+    const months = [
+        "января", "февраля", "марта", "апреля", "мая", "июня",
+        "июля", "августа", "сентября", "октября", "ноября", "декабря"
+    ];
+    return `${day} ${months[monthIndex]}`;
+}
+
+// Format downtime duration in minutes into e.g. "X мин" or "Xч Yмин"
+function formatDuration(minutes) {
+    if (minutes <= 0) return "без сбоев";
+    if (minutes < 60) {
+        return `${minutes} мин`;
+    }
+    const h = Math.floor(minutes / 60);
+    const m = minutes % 60;
+    if (m === 0) {
+        return `${h}ч`;
+    }
+    return `${h}ч ${m}мин`;
+}
+
+// Helper to get local timezone label (e.g. "МСК" or "GMT+3")
+function getLocalTimezoneLabel(date = new Date()) {
+    try {
+        const parts = new Intl.DateTimeFormat("ru-RU", { timeZoneName: "short" }).formatToParts(date);
+        const part = parts.find(p => p.type === "timeZoneName");
+        return part ? part.value : "";
+    } catch (e) {
+        return "";
+    }
+}
+
+// Global Tooltip Management Functions
+const globalTooltip = document.getElementById("global-tooltip");
+
+function showGlobalTooltip(e) {
+    const bar = e.currentTarget;
+
+    if (globalTooltip) {
+        const slot = bar.getAttribute("data-slot");
+
+        if (slot) {
+            // Day view tooltip: slot, status, down-min
+            const downMin = parseInt(bar.getAttribute("data-down-min"), 10) || 0;
+            const status = bar.getAttribute("data-status");
+            const slotEnd = getSlotEnd(slot);
+            const rangeStr = `${slot}–${slotEnd}`;
+
+            let contentHtml = "";
+            if (status === "nodata") {
+                contentHtml = `<span class="global-tooltip-value">нет данных</span>`;
+            } else if (downMin === 0) {
+                contentHtml = `<span class="global-tooltip-value up">без сбоев</span>`;
+            } else {
+                contentHtml = `<span class="global-tooltip-value down">простой: ${downMin} мин</span>`;
+            }
+
+            globalTooltip.innerHTML = `
+                <div class="global-tooltip-date">${rangeStr}</div>
+                <div class="global-tooltip-row">
+                    ${contentHtml}
+                </div>
+            `;
+        } else {
+            // Month view tooltip: date, uptime, down-min
+            const dateStr = bar.getAttribute("data-date");
+            const uptimeStr = bar.getAttribute("data-uptime");
+            const downMin = parseInt(bar.getAttribute("data-down-min"), 10) || 0;
+            const formattedDate = formatMonthDate(dateStr);
+
+            if (uptimeStr === "нет данных") {
+                globalTooltip.innerHTML = `
+                    <div class="global-tooltip-date">${formattedDate}</div>
+                    <div class="global-tooltip-row">
+                        <span class="global-tooltip-value">нет данных</span>
+                    </div>
+                `;
+            } else {
+                const uptimeVal = parseFloat(uptimeStr);
+                const isUp = uptimeVal === 100;
+                const uptimeClass = isUp ? "up" : "down";
+                const downtimeText = downMin > 0 ? `простой: ${formatDuration(downMin)}` : "без сбоев";
+                const downtimeClass = downMin > 0 ? "down" : "up";
+
+                globalTooltip.innerHTML = `
+                    <div class="global-tooltip-date">${formattedDate}</div>
+                    <div class="global-tooltip-row">
+                        <span class="global-tooltip-label">Аптайм:</span>
+                        <span class="global-tooltip-value ${uptimeClass}">${uptimeVal.toFixed(1)}%</span>
+                    </div>
+                    <div class="global-tooltip-row">
+                        <span class="global-tooltip-value ${downtimeClass}">${downtimeText}</span>
+                    </div>
+                `;
+            }
+        }
+
+        globalTooltip.classList.remove("hidden");
+
+        const barRect = bar.getBoundingClientRect();
+        const tooltipRect = globalTooltip.getBoundingClientRect();
+
+        const left = barRect.left + (barRect.width / 2) - (tooltipRect.width / 2);
+        const top = barRect.top - tooltipRect.height - 8 + window.scrollY;
+
+        const constrainedLeft = Math.max(10, Math.min(window.innerWidth - tooltipRect.width - 10, left));
+
+        globalTooltip.style.left = `${constrainedLeft}px`;
+        globalTooltip.style.top = `${top}px`;
+        globalTooltip.classList.add("active");
+    }
+}
+
+function hideGlobalTooltip() {
+    if (globalTooltip) {
+        globalTooltip.classList.remove("active");
+        globalTooltip.classList.add("hidden");
+    }
+}
+
+// Simple HTML escaping helper for safety
+function escapeHTML(str) {
+    if (!str) return "";
+    return str
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#039;");
+}
+
+// Launch application
+document.addEventListener("DOMContentLoaded", init);
+
+

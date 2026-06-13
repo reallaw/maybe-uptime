@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="ru">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Uptime Status</title>
+    <!-- Outfit & Inter Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700&display=swap"
+        rel="stylesheet">
+    <!-- FontAwesome icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Custom CSS -->
+    <link rel="stylesheet" href="app.css?v=2.0.3">
+</head>
+
+<body>
+    <div class="status-container">
+        <!-- Dashboard Header -->
+        <header class="status-header">
+            <div>
+                <h1 id="dashboard-title">Uptime Status</h1>
+            </div>
+
+            <div class="header-actions">
+                <button id="open-ticket-modal-btn" class="report-issue-btn" title="Сообщить о проблеме с подключением">
+                    <i class="fa-solid fa-circle-exclamation"></i>
+                    <span>Сообщить о сбое</span>
+                </button>
+                <div id="source-badge" class="source-badge demo">
+                    <span class="pulse-dot"></span>
+                    <span id="source-text">Загрузка...</span>
+                </div>
+                <div class="refresh-control">
+                    <button id="manual-refresh-btn" title="Обновить сейчас">
+                        <i class="fa-solid fa-rotate-right"></i>
+                    </button>
+                </div>
+            </div>
+        </header>
+
+        <!-- System State Banner -->
+        <div id="status-banner" class="status-banner operational">
+            <span class="status-check-icon"><i id="banner-icon-inner" class="fa-solid fa-check"></i></span>
+            <span id="banner-title" class="banner-title">Все системы работают в штатном режиме</span>
+        </div>
+
+        <!-- Filter & Search Toolbar -->
+        <div class="toolbar">
+            <div class="search-wrapper">
+                <i class="fa-solid fa-magnifying-glass search-icon"></i>
+                <input type="text" id="search-input" placeholder="Поиск серверов...">
+            </div>
+            <div class="toolbar-groups">
+                <div class="filter-controls">
+                    <button class="filter-btn" data-filter="online">Онлайн</button>
+                    <button class="filter-btn" data-filter="offline">Офлайн</button>
+                    <button class="filter-btn" data-filter="maintenance">Обслуживание</button>
+                </div>
+                <div class="view-controls">
+                    <button class="view-btn active" data-view="d">За день</button>
+                    <button class="view-btn" data-view="m">За 60 дней</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Services Timeline List -->
+        <main class="services-list-wrapper">
+            <div id="servers-grid" class="services-list">
+                <!-- Skeletons -->
+                <div class="skeleton-row"></div>
+                <div class="skeleton-row"></div>
+                <div class="skeleton-row"></div>
+            </div>
+        </main>
+
+        <!-- Past Incidents Section -->
+        <section class="incidents-section">
+            <h2>Прошедшие инциденты</h2>
+            <div id="incidents-list" class="incidents-list">
+                <!-- Dynamic incidents go here -->
+            </div>
+        </section>
+
+        <!-- Dashboard Footer -->
+        <footer class="status-footer">
+            <p>© 2026 Uptime Status. Данные защищены.</p>
+            <p class="gatus-powered"><i class="fa-solid fa-circle-nodes"></i> Gatus</p>
+        </footer>
+    </div>
+
+    <!-- Ticket / Issue Report Modal -->
+    <div id="ticket-modal" class="modal-overlay">
+        <div class="modal-card">
+            <header class="modal-header">
+                <h3><i class="fa-solid fa-triangle-exclamation modal-title-icon"></i>Сообщить о неполадке</h3>
+                <button id="close-ticket-modal-btn" class="modal-close-btn" title="Закрыть">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </header>
+
+            <div class="modal-body">
+                <form id="ticket-form" novalidate>
+                    <!-- Success State (hidden initially) -->
+                    <div id="ticket-success" class="ticket-success-state hidden">
+                        <div class="success-icon-wrapper">
+                            <i class="fa-solid fa-circle-check"></i>
+                        </div>
+                        <h4>Сообщение отправлено!</h4>
+                        <p>Спасибо за обращение. Наша команда уже анализирует проблему. Ваше сообщение появится в списке
+                            жалоб ниже.</p>
+                        <button type="button" id="success-close-btn" class="btn-primary">Отлично</button>
+                    </div>
+
+                    <!-- Form Fields -->
+                    <div id="form-fields">
+                        <!-- Honeypot field for spam prevention (hidden from human users) -->
+                        <div class="hp-container" style="display: none !important;">
+                            <label for="ticket-website">Website (Leave blank)</label>
+                            <input type="text" id="ticket-website" name="website" tabindex="-1" autocomplete="off">
+                        </div>
+
+                        <div class="form-group">
+                            <label for="ticket-client">Идентификатор клиента / Логин <span
+                                    class="required">*</span></label>
+                            <input type="text" id="ticket-client" name="client" placeholder="Например, tg: @username"
+                                required>
+                            <span class="error-text" id="error-client">Пожалуйста, укажите имя или логин</span>
+                        </div>
+
+                        <div class="form-group">
+                            <label>Оператор связи / Провайдер <span class="required">*</span></label>
+                            <div class="custom-chips" id="operator-chips">
+                                <button type="button" class="chip" data-value="МТС">МТС</button>
+                                <button type="button" class="chip" data-value="МГТС">МГТС</button>
+                                <button type="button" class="chip" data-value="Билайн">Билайн</button>
+                                <button type="button" class="chip" data-value="МегаФон">МегаФон</button>
+                                <button type="button" class="chip" data-value="Теле2">Теле2</button>
+                                <button type="button" class="chip" data-value="Ростелеком">Ростелеком</button>
+                                <button type="button" class="chip" data-value="Другой">Другой</button>
+                            </div>
+                            <input type="hidden" id="ticket-operator" name="operator" required>
+                            <span class="error-text" id="error-operator">Пожалуйста, выберите оператора связи</span>
+                        </div>
+
+                        <div class="form-group">
+                            <label>Устройство <span class="required">*</span></label>
+                            <div class="custom-chips" id="device-chips">
+                                <button type="button" class="chip" data-value="iOS"><i class="fa-brands fa-apple"></i>
+                                    iOS</button>
+                                <button type="button" class="chip" data-value="Android"><i
+                                        class="fa-brands fa-android"></i> Android</button>
+                                <button type="button" class="chip" data-value="Windows"><i
+                                        class="fa-brands fa-windows"></i> Windows</button>
+                                <button type="button" class="chip" data-value="macOS"><i class="fa-solid fa-laptop"></i>
+                                    macOS</button>
+                                <button type="button" class="chip" data-value="Linux"><i class="fa-brands fa-linux"></i>
+                                    Linux</button>
+                                <button type="button" class="chip" data-value="Роутер"><i class="fa-solid fa-wifi"></i>
+                                    Роутер</button>
+                            </div>
+                            <input type="hidden" id="ticket-device" name="device" required>
+                            <span class="error-text" id="error-device">Пожалуйста, выберите ваше устройство</span>
+                        </div>
+
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label for="ticket-server">Проблемный сервер <span class="required">*</span></label>
+                                <select id="ticket-server" name="serverId" required>
+                                    <option value="" disabled selected>Выберите сервер...</option>
+                                    <option value="all">Все серверы / Не знаю</option>
+                                </select>
+                                <span class="error-text" id="error-server">Пожалуйста, выберите сервер</span>
+                            </div>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="ticket-description">Описание проблемы <span class="required">*</span></label>
+                            <textarea id="ticket-description" name="description" rows="3"
+                                placeholder="Опишите проблему (например: не подключается сервер в Нидерландах, низкая скорость скачивания...)"
+                                required></textarea>
+                            <span class="error-text" id="error-description">Пожалуйста, опишите проблему</span>
+                        </div>
+
+                        <div class="form-actions">
+                            <button type="button" id="cancel-ticket-btn" class="btn-secondary">Отмена</button>
+                            <button type="submit" id="submit-ticket-btn" class="btn-primary">
+                                <span class="btn-text">Отправить</span>
+                                <span class="btn-loader hidden"><i class="fa-solid fa-circle-notch fa-spin"></i></span>
+                            </button>
+                        </div>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Global Tooltip Element -->
+    <div id="global-tooltip" class="global-tooltip hidden"></div>
+
+    <!-- Main JavaScript -->
+    <script src="app.js?v=2.0.3"></script>
+</body>
+
+</html>

@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="ru">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Админ-панель — Uptime Status</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@300;400;500;600;700;800&display=swap"
+        rel="stylesheet">
+    <link rel="stylesheet" href="/app.css">
+    <link rel="stylesheet" href="/admin/admin.css">
+</head>
+
+<body>
+    <div class="container">
+        <!-- Header -->
+        <header class="header">
+            <div class="logo-area">
+                <a href="/" class="logo" style="text-decoration: none;">Uptime Status</a>
+            </div>
+            <div class="header-actions">
+                <a href="/" class="btn btn-secondary btn-icon" target="_blank" title="Перейти на главную">
+                    <i class="fa-solid fa-square-share-nodes"></i> <span>На главную</span>
+                </a>
+                <button class="btn btn-secondary btn-icon" id="btn-logout">
+                    <i class="fa-solid fa-right-from-bracket"></i> Выйти
+                </button>
+            </div>
+        </header>
+
+        <!-- Main Workspace Layout -->
+        <main class="admin-main">
+            <!-- Tabs Menu -->
+            <div class="admin-tabs">
+                <button class="tab-btn active" data-tab="incidents">
+                    <i class="fa-solid fa-triangle-exclamation"></i> Управление инцидентами
+                </button>
+                <button class="tab-btn" data-tab="tickets" id="tab-tickets-btn">
+                    <i class="fa-solid fa-ticket"></i> Обращения пользователей
+                </button>
+            </div>
+
+            <!-- Tab Content: Incidents -->
+            <div class="tab-content active" id="content-incidents">
+                <div class="admin-grid">
+                    <!-- Left: Create Incident -->
+                    <div class="admin-card">
+                        <h2 class="card-title"><i class="fa-solid fa-circle-plus"></i> Создать инцидент</h2>
+                        <form id="incident-form">
+                            <div class="form-group">
+                                <label for="inc-title">Заголовок инцидента <span class="required">*</span></label>
+                                <input type="text" id="inc-title" placeholder="Например, Сбой маршрутизации в Германии"
+                                    required>
+                            </div>
+                            <div class="form-group">
+                                <label for="inc-content">Описание инцидента <span class="required">*</span></label>
+                                <textarea id="inc-content" rows="4"
+                                    placeholder="Опишите технические подробности сбоя..." required></textarea>
+                            </div>
+                            <div class="form-group">
+                                <label>Уровень критичности (Severity)</label>
+                                <div class="severity-selector">
+                                    <label class="sev-option operational">
+                                        <input type="radio" name="severity" value="operational" checked>
+                                        <span>Operational</span>
+                                    </label>
+                                    <label class="sev-option maintenance">
+                                        <input type="radio" name="severity" value="maintenance">
+                                        <span>Maintenance</span>
+                                    </label>
+                                    <label class="sev-option degraded">
+                                        <input type="radio" name="severity" value="degraded">
+                                        <span>Degraded</span>
+                                    </label>
+                                    <label class="sev-option partial">
+                                        <input type="radio" name="severity" value="partial_outage">
+                                        <span>Partial</span>
+                                    </label>
+                                    <label class="sev-option major">
+                                        <input type="radio" name="severity" value="major_outage">
+                                        <span>Major</span>
+                                    </label>
+                                </div>
+                            </div>
+                            <div class="form-group">
+                                <label>Затронутые серверы</label>
+                                <div class="servers-checkboxes" id="inc-servers-list">
+                                    <div class="loading-small">Загрузка серверов...</div>
+                                </div>
+                            </div>
+                            <div class="form-group">
+                                <label for="inc-status">Начальный статус</label>
+                                <select id="inc-status">
+                                    <option value="investigating">Investigating (Исследуем)</option>
+                                    <option value="identified">Identified (Причина найдена)</option>
+                                    <option value="monitoring">Monitoring (Наблюдаем)</option>
+                                    <option value="resolved">Resolved (Решено)</option>
+                                </select>
+                            </div>
+                            <button type="submit" class="btn btn-primary" style="width: 100%; margin-top: 12px;"
+                                id="inc-submit-btn">
+                                <span class="btn-text">Опубликовать инцидент</span>
+                            </button>
+                        </form>
+                    </div>
+
+                    <!-- Right: Active Incidents List -->
+                    <div class="admin-card">
+                        <h2 class="card-title"><i class="fa-solid fa-clock-rotate-left"></i> Активные инциденты</h2>
+                        <div id="active-incidents-container">
+                            <div class="loading-state">Загрузка активных инцидентов...</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Tab Content: Tickets -->
+            <div class="tab-content" id="content-tickets">
+                <div class="admin-card">
+                    <div class="tickets-header">
+                        <h2 class="card-title" style="margin: 0;"><i class="fa-solid fa-list-check"></i> Поступившие
+                            обращения</h2>
+
+                        <!-- Filters -->
+                        <div class="tickets-filters">
+                            <div class="filter-group">
+                                <label for="filter-status">Статус:</label>
+                                <select id="filter-status">
+                                    <option value="all">Все</option>
+                                    <option value="new">Новые</option>
+                                    <option value="investigating">В процессе</option>
+                                    <option value="resolved">Решенные</option>
+                                </select>
+                            </div>
+                            <div class="filter-group">
+                                <label for="filter-server">Сервер:</label>
+                                <select id="filter-server">
+                                    <option value="all">Все серверы</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Tickets Table -->
+                    <div class="table-container">
+                        <table class="tickets-table">
+                            <thead>
+                                <tr>
+                                    <th>Клиент</th>
+                                    <th>Оператор</th>
+                                    <th>Устройство</th>
+                                    <th>Сервер</th>
+                                    <th>Описание проблемы</th>
+                                    <th>Дата</th>
+                                    <th>Статус обращения</th>
+                                    <th>Действие</th>
+                                </tr>
+                            </thead>
+                            <tbody id="tickets-table-body">
+                                <tr>
+                                    <td colspan="8"
+                                        style="text-align: center; padding: 48px; color: var(--color-text-muted);">
+                                        Загрузка списка обращений...
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- Script loading -->
+    <script src="/admin/admin.js" defer></script>
+</body>
+
+</html>
