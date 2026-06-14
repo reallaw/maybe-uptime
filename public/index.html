@@ -14,7 +14,7 @@
     <!-- FontAwesome icons -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <!-- Custom CSS -->
-    <link rel="stylesheet" href="app.css?v=2.0.3">
+    <link rel="stylesheet" href="app.css?v=2.0.7">
 </head>
 
 <body>
@@ -42,10 +42,26 @@
             </div>
         </header>
 
+        <!-- Announcement Banner (hidden by default) -->
+        <div id="announcement-banner" class="announcement-banner hidden">
+            <span class="announcement-icon"><i id="announcement-icon-inner" class="fa-solid fa-circle-info"></i></span>
+            <span id="announcement-text" class="announcement-text"></span>
+        </div>
+
         <!-- System State Banner -->
         <div id="status-banner" class="status-banner operational">
-            <span class="status-check-icon"><i id="banner-icon-inner" class="fa-solid fa-check"></i></span>
-            <span id="banner-title" class="banner-title">Все системы работают в штатном режиме</span>
+            <div class="status-banner-header" id="status-banner-header">
+                <div class="status-banner-left">
+                    <span class="status-check-icon"><i id="banner-icon-inner" class="fa-solid fa-check"></i></span>
+                    <span id="banner-title" class="banner-title">Все системы работают в штатном режиме</span>
+                </div>
+                <span class="status-banner-toggle hidden" id="status-banner-toggle">
+                    <i class="fa-solid fa-chevron-down toggle-icon"></i>
+                </span>
+            </div>
+            <div id="active-incidents-container" class="active-incidents-container hidden">
+                <!-- Dynamic active incidents will render here -->
+            </div>
         </div>
 
         <!-- Filter & Search Toolbar -->
@@ -68,7 +84,7 @@
         </div>
 
         <!-- Services Timeline List -->
-        <main class="services-list-wrapper">
+        <main class="main-services-container">
             <div id="servers-grid" class="services-list">
                 <!-- Skeletons -->
                 <div class="skeleton-row"></div>
@@ -88,6 +104,7 @@
         <!-- Dashboard Footer -->
         <footer class="status-footer">
             <p>© 2026 Uptime Status. Данные защищены.</p>
+            <div id="footer-links" class="footer-links hidden"></div>
             <p class="gatus-powered"><i class="fa-solid fa-circle-nodes"></i> Gatus</p>
         </footer>
     </div>
@@ -117,6 +134,18 @@
 
                     <!-- Form Fields -->
                     <div id="form-fields">
+                        <!-- Support Contact Details -->
+                        <div id="modal-support-info" class="modal-support-info hidden">
+                            <span class="support-title">Связаться напрямую:</span>
+                            <div class="support-actions">
+                                <a id="support-link" href="#" target="_blank" class="support-link-btn">
+                                    <i class="fa-brands fa-telegram"></i> <span>Поддержка</span>
+                                </a>
+                                <a id="support-email" href="#" class="support-email-btn">
+                                    <i class="fa-solid fa-envelope"></i> <span>Email</span>
+                                </a>
+                            </div>
+                        </div>
                         <!-- Honeypot field for spam prevention (hidden from human users) -->
                         <div class="hp-container" style="display: none !important;">
                             <label for="ticket-website">Website (Leave blank)</label>
@@ -202,7 +231,7 @@
     <div id="global-tooltip" class="global-tooltip hidden"></div>
 
     <!-- Main JavaScript -->
-    <script src="app.js?v=2.0.3"></script>
+    <script src="app.js?v=2.0.7"></script>
 </body>
 
 </html>

@@ -1,0 +1,80 @@
+{
+  "colors": {
+    "light": {
+      "surface": "#ffffff",
+      "onSurface": "#1f2023",
+      "primary": "#6366f1",
+      "onPrimary": "#ffffff",
+      "error": "#ef4444",
+      "onError": "#ffffff",
+      "background": "#f4f4f5",
+      "onBackground": "#09090b"
+    },
+    "dark": {
+      "surface": "#09090b",
+      "onSurface": "#f4f4f5",
+      "primary": "#6366f1",
+      "onPrimary": "#ffffff",
+      "error": "#ef4444",
+      "onError": "#ffffff",
+      "background": "#000000",
+      "onBackground": "#ffffff"
+    }
+  },
+  "spacing": {
+    "xs": "4px",
+    "sm": "8px",
+    "md": "16px",
+    "lg": "24px",
+    "xl": "32px",
+    "xxl": "48px"
+  },
+  "radius": {
+    "xs": "4px",
+    "sm": "6px",
+    "md": "8px",
+    "lg": "12px",
+    "full": "9999px"
+  },
+  "elevation": {
+    "none": "none",
+    "low": "0 2px 8px rgba(0, 0, 0, 0.15)",
+    "medium": "0 4px 20px rgba(0, 0, 0, 0.3)",
+    "high": "0 24px 60px rgba(0, 0, 0, 0.6)"
+  },
+  "typography": {
+    "fontFamily": "'Outfit', 'Inter', system-ui, sans-serif",
+    "sizes": {
+      "xs": "10px",
+      "sm": "12px",
+      "md": "14px",
+      "lg": "16px",
+      "xl": "18px",
+      "xxl": "26px"
+    },
+    "weights": {
+      "light": "300",
+      "regular": "400",
+      "medium": "500",
+      "semibold": "600",
+      "bold": "700"
+    }
+  },
+  "breakpoints": {
+    "mobile": "480px",
+    "tablet": "640px",
+    "desktop": "1024px"
+  },
+  "motion": {
+    "duration": {
+      "short": "150ms",
+      "medium": "300ms",
+      "long": "350ms"
+    },
+    "easing": {
+      "standard": "cubic-bezier(0.4, 0, 0.2, 1)",
+      "decelerate": "cubic-bezier(0.0, 0, 0.2, 1)",
+      "accelerate": "cubic-bezier(0.4, 0, 1, 1)"
+    }
+  }
+}

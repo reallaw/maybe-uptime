@@ -122,6 +122,22 @@ function init() {
         });
     }
 
+    // Toggle active incidents inside status banner on click
+    const statusBannerHeader = document.getElementById("status-banner-header");
+    const activeIncidentsContainer = document.getElementById("active-incidents-container");
+    if (statusBannerHeader && activeIncidentsContainer) {
+        statusBannerHeader.addEventListener("click", () => {
+            if (statusBanner.classList.contains("clickable")) {
+                const isExpanded = statusBanner.classList.toggle("expanded");
+                if (isExpanded) {
+                    activeIncidentsContainer.classList.remove("hidden");
+                } else {
+                    activeIncidentsContainer.classList.add("hidden");
+                }
+            }
+        });
+    }
+
     // Initial Fetch
     fetchStatus().then(() => {
         if (dashboardConfig && (dashboardConfig.defaultView === "d" || dashboardConfig.defaultView === "m")) {
@@ -136,8 +152,6 @@ function init() {
             });
             renderMonitors();
         }
-    }).finally(() => {
-        resetTimer();
     });
 }
 
@@ -212,6 +226,82 @@ async function fetchStatus() {
                         reportBtn.style.display = "flex";
                     }
                 }
+
+                // Apply announcement banner configuration
+                const announceBanner = document.getElementById("announcement-banner");
+                const announceText = document.getElementById("announcement-text");
+                const announceIcon = document.getElementById("announcement-icon-inner");
+                if (announceBanner && announceText) {
+                    const ann = dashboardConfig.announcement;
+                    if (ann && ann.enabled && ann.text) {
+                        announceText.textContent = ann.text;
+                        announceBanner.className = "announcement-banner"; // reset type classes
+                        
+                        const type = ann.type || "info";
+                        announceBanner.classList.add(type);
+                        
+                        if (announceIcon) {
+                            if (type === "warning") {
+                                announceIcon.className = "fa-solid fa-triangle-exclamation";
+                            } else if (type === "danger" || type === "error") {
+                                announceIcon.className = "fa-solid fa-circle-exclamation";
+                            } else {
+                                announceIcon.className = "fa-solid fa-circle-info";
+                            }
+                        }
+                    } else {
+                        announceBanner.className = "announcement-banner hidden";
+                    }
+                }
+
+                // Apply support direct links configuration
+                const supportBlock = document.getElementById("modal-support-info");
+                const supportLink = document.getElementById("support-link");
+                const supportEmail = document.getElementById("support-email");
+                if (supportBlock && supportLink && supportEmail && dashboardConfig.support) {
+                    const sup = dashboardConfig.support;
+                    let hasSupport = false;
+                    
+                    if (sup.url) {
+                        supportLink.href = sup.url;
+                        const labelSpan = supportLink.querySelector("span");
+                        if (labelSpan) labelSpan.textContent = sup.text || "Поддержка";
+                        supportLink.style.display = "inline-flex";
+                        hasSupport = true;
+                    } else {
+                        supportLink.style.display = "none";
+                    }
+                    
+                    if (sup.email) {
+                        supportEmail.href = `mailto:${sup.email}`;
+                        const labelSpan = supportEmail.querySelector("span");
+                        if (labelSpan) labelSpan.textContent = sup.email;
+                        supportEmail.style.display = "inline-flex";
+                        hasSupport = true;
+                    } else {
+                        supportEmail.style.display = "none";
+                    }
+                    
+                    if (hasSupport) {
+                        supportBlock.classList.remove("hidden");
+                    } else {
+                        supportBlock.classList.add("hidden");
+                    }
+                }
+
+                // Apply footer links configuration
+                const footerLinksContainer = document.getElementById("footer-links");
+                if (footerLinksContainer) {
+                    if (Array.isArray(dashboardConfig.customLinks) && dashboardConfig.customLinks.length > 0) {
+                        footerLinksContainer.innerHTML = dashboardConfig.customLinks.map(link => 
+                            `<a href="${escapeHTML(link.url)}" target="_blank">${escapeHTML(link.name)}</a>`
+                        ).join("");
+                        footerLinksContainer.classList.remove("hidden");
+                    } else {
+                        footerLinksContainer.innerHTML = "";
+                        footerLinksContainer.classList.add("hidden");
+                    }
+                }
             }
 
             updateSourceBadge(statusData.source);
@@ -226,6 +316,8 @@ async function fetchStatus() {
     } catch (error) {
         console.error("Error fetching status logs:", error);
         showErrorBanner(error.message);
+    } finally {
+        resetTimer();
     }
 }
 
@@ -368,10 +460,69 @@ function renderMonitors() {
         return;
     }
 
-    serversGrid.innerHTML = "";
+    // Group monitors by group property
+    const groups = {};
     filtered.forEach(monitor => {
-        const row = createMonitorRow(monitor);
-        serversGrid.appendChild(row);
+        const grpName = monitor.group || "Основные сервисы";
+        if (!groups[grpName]) {
+            groups[grpName] = [];
+        }
+        groups[grpName].push(monitor);
+    });
+
+    serversGrid.innerHTML = "";
+    
+    // Render grouped monitors
+    Object.keys(groups).sort().forEach(grpName => {
+        const monitorList = groups[grpName];
+        
+        // Lookup display name and icon from groupMap config
+        const groupConfig = (dashboardConfig && dashboardConfig.groupMap && dashboardConfig.groupMap[grpName]) || {};
+        const displayName = groupConfig.name || grpName;
+        const iconClass = groupConfig.icon || "fa-solid fa-layer-group";
+
+        // Create group container elements
+        const groupWrapper = document.createElement("div");
+        groupWrapper.className = "service-group";
+
+        const groupHeader = document.createElement("div");
+        groupHeader.className = "service-group-header";
+        groupHeader.innerHTML = `
+            <div class="group-title-left">
+                <span class="group-title-text">${displayName}</span>
+                <span class="group-count-badge">${monitorList.length}</span>
+            </div>
+            <i class="fa-solid fa-chevron-down group-toggle-icon"></i>
+        `;
+
+        const listWrapper = document.createElement("div");
+        listWrapper.className = "services-list-wrapper group-content active";
+
+        const listGrid = document.createElement("div");
+        listGrid.className = "services-list";
+
+        monitorList.forEach(monitor => {
+            const row = createMonitorRow(monitor);
+            listGrid.appendChild(row);
+        });
+
+        listWrapper.appendChild(listGrid);
+        groupWrapper.appendChild(groupHeader);
+        groupWrapper.appendChild(listWrapper);
+        serversGrid.appendChild(groupWrapper);
+
+        // Click handler to toggle group visibility (collapse/expand)
+        groupHeader.addEventListener("click", () => {
+            const isActive = listWrapper.classList.contains("active");
+            const icon = groupHeader.querySelector(".group-toggle-icon");
+            if (isActive) {
+                listWrapper.classList.remove("active");
+                if (icon) icon.className = "fa-solid fa-chevron-right group-toggle-icon";
+            } else {
+                listWrapper.classList.add("active");
+                if (icon) icon.className = "fa-solid fa-chevron-down group-toggle-icon";
+            }
+        });
     });
 }
 
@@ -492,6 +643,23 @@ function createMonitorRow(monitor) {
     const uptime1dStr = monitor.uptime1d !== undefined ? monitor.uptime1d.toFixed(2) : "100.00";
     const uptime60dStr = monitor.uptime60d !== undefined ? monitor.uptime60d.toFixed(2) : (monitor.uptime30d !== undefined ? monitor.uptime30d.toFixed(2) : "100.00");
 
+    const showUptime = !(window.dashboardConfig && window.dashboardConfig.ui && window.dashboardConfig.ui.showUptimePercentages === false);
+    const uptimeStatsHtml = showUptime ? `
+            <div class="uptime-stats">
+                <span>1 день: <strong>${uptime1dStr}%</strong></span>
+                <span class="separator">|</span>
+                <span>60 дней: <strong>${uptime60dStr}%</strong></span>
+            </div>
+    ` : "";
+
+    const showPing = !(window.dashboardConfig && window.dashboardConfig.ui && window.dashboardConfig.ui.showPing === false);
+    const pingHtml = showPing ? `
+                <div class="details-item">
+                    <span>Текущий пинг:</span>
+                    <span>${monitor.ping !== null ? `${monitor.ping} ms` : "—"}</span>
+                </div>
+    ` : "";
+
     row.innerHTML = `
         <div class="service-info-line">
             <span class="service-name">${flagHtml}${nameInfo.name} ${severityBadgeHtml}</span>
@@ -504,24 +672,17 @@ function createMonitorRow(monitor) {
         
         <div class="timeline-labels">
             <span>${labelLeft}</span>
-            <div class="uptime-stats">
-                <span>1 день: <strong>${uptime1dStr}%</strong></span>
-                <span class="separator">|</span>
-                <span>60 дней: <strong>${uptime60dStr}%</strong></span>
-            </div>
+            ${uptimeStatsHtml}
             <span>Сейчас</span>
         </div>
-
+        
         <div class="service-details">
             <div class="details-grid">
                 <div class="details-item">
                     <span>Тип проверки:</span>
                     <span>${monitor.type.toUpperCase()}</span>
                 </div>
-                <div class="details-item">
-                    <span>Текущий пинг:</span>
-                    <span>${monitor.ping !== null ? `${monitor.ping} ms` : "—"}</span>
-                </div>
+                ${pingHtml}
                 <div class="details-item">
                     <span>Последний ответ:</span>
                     <span>${monitor.msg || "Соединение стабильно"}</span>
@@ -631,61 +792,105 @@ function renderIncidents(incidents) {
     };
 
     const statusLabels = {
-        'investigating': 'Investigating',
-        'identified': 'Identified',
-        'monitoring': 'Monitoring',
-        'resolved': 'Resolved'
+        'created': 'Обнаружен сбой',
+        'investigating': 'Расследование',
+        'identified': 'Проблема локализована',
+        'monitoring': 'Мониторинг исправления',
+        'resolved': 'Исправлено'
     };
 
     let activeHtml = "";
     if (active.length > 0) {
-        active.forEach(inc => {
-            let serversText = "";
-            if (inc.affectedServers && inc.affectedServers.length > 0) {
-                serversText = `<div class="inc-card-servers"><i class="fa-solid fa-server"></i> Затронутые серверы: ${inc.affectedServers.map(sid => {
-                    const s = monitorsData.find(srv => String(srv.id) === String(sid));
-                    return s ? formatMonitorName(s.name).name : sid;
-                }).join(", ")}</div>`;
-            }
+        // Берем самый свежий активный инцидент
+        const inc = active[0];
 
-            let updatesHtml = "";
-            if (inc.updates && inc.updates.length > 0) {
-                const sortedUpdates = [...inc.updates].sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
-                updatesHtml = `
-                    <div class="inc-card-updates">
-                        <div class="updates-title">Обновления инцидента:</div>
-                        ${sortedUpdates.map(u => {
-                    const date = new Date(u.timestamp);
-                    const timeStr = date.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
-                    const dateStr = date.toLocaleDateString("ru-RU", { day: "numeric", month: "short" });
-                    const displayStatus = statusLabels[u.status] || u.status.toUpperCase();
-                    const tzLabel = getLocalTimezoneLabel(date);
-                    const tzSuffix = tzLabel ? ` (${tzLabel})` : "";
-                    return `
-                                <div class="update-item-block">
-                                    <span class="update-meta">${dateStr} ${timeStr}${tzSuffix} — статус: <strong>${displayStatus}</strong></span>
-                                    <span class="update-text">${escapeHTML(u.message)}</span>
-                                </div>
-                            `;
-                }).join("")}
+        // Сборка флагов затронутых серверов
+        let flagsHtml = "";
+        if (inc.affectedServers && inc.affectedServers.length > 0) {
+            const flags = inc.affectedServers.map(sid => {
+                const s = monitorsData.find(srv => String(srv.id) === String(sid) || srv.name === sid);
+                if (!s) return null;
+                const nameInfo = formatMonitorName(s.name);
+                if (!nameInfo.code) return null;
+                return `<img src="https://flagcdn.com/w20/${nameInfo.code}.png" class="incident-flag-icon" alt="${nameInfo.code}" title="${escapeHTML(nameInfo.name)}">`;
+            }).filter(Boolean);
+            
+            if (flags.length > 0) {
+                flagsHtml = `
+                    <div class="incident-affected-flags">
+                        <div class="flags-list">
+                            ${flags.join("")}
+                        </div>
                     </div>
                 `;
             }
+        }
 
-            const sevLabel = severityLabels[inc.severity] || inc.severity.replace("_", " ");
+        // Хронологическая цепочка событий (от старых к новым)
+        const timelineEvents = [
+            {
+                status: "created",
+                message: inc.content,
+                timestamp: inc.createdAt,
+                label: "Обнаружен сбой"
+            }
+        ];
 
-            activeHtml += `
-                <div class="active-incident-card ${inc.severity}">
-                    <div class="inc-card-header">
-                        <span class="inc-card-title">${escapeHTML(inc.title)}</span>
-                        <span class="severity-badge ${inc.severity}">${sevLabel}</span>
+        if (inc.updates && inc.updates.length > 0) {
+            inc.updates.forEach(u => {
+                timelineEvents.push({
+                    status: u.status,
+                    message: u.message,
+                    timestamp: u.timestamp,
+                    label: statusLabels[u.status] || u.status.toUpperCase()
+                });
+            });
+        }
+
+        // Сортируем по возрастанию времени (хронологический порядок)
+        timelineEvents.sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
+
+        const updatesTimelineHtml = timelineEvents.map((evt, idx) => {
+            const date = new Date(evt.timestamp);
+            const tStr = date.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
+            const dStr = date.toLocaleDateString("ru-RU", { day: "numeric", month: "short" });
+            const isLast = idx === timelineEvents.length - 1;
+            
+            // Вычисляем время, ушедшее с предыдущего статуса (всегда в минутах)
+            let timePassedText = "";
+            if (idx > 0) {
+                const prevDate = new Date(timelineEvents[idx - 1].timestamp);
+                const diffMs = date.getTime() - prevDate.getTime();
+                const diffMins = Math.max(1, Math.round(diffMs / 60000));
+                timePassedText = `+${diffMins} мин`;
+            }
+            
+            return `
+                <div class="update-timeline-item ${isLast ? 'current-status' : ''}">
+                    <div class="update-timeline-marker"></div>
+                    <div class="update-timeline-content">
+                        <div class="update-timeline-meta">
+                            <span class="update-status-badge ${evt.status}">${evt.label}</span>
+                            ${timePassedText ? `<span class="update-time-passed">${timePassedText}</span>` : ""}
+                            <span class="update-time">${dStr} в ${tStr}</span>
+                        </div>
+                        <div class="update-timeline-text">${escapeHTML(evt.message)}</div>
                     </div>
-                    <p class="inc-card-content">${escapeHTML(inc.content)}</p>
-                    ${serversText}
-                    ${updatesHtml}
                 </div>
             `;
-        });
+        }).join("");
+
+        activeHtml = `
+            <div class="active-incident-details">
+                ${flagsHtml}
+                <div class="inc-card-updates" style="border-top: none; margin-top: 0; padding-top: 0;">
+                    <div class="updates-timeline-title"><i class="fa-solid fa-clock-rotate-left"></i> Хронология изменений:</div>
+                    <div class="updates-timeline-list">
+                        ${updatesTimelineHtml}
+                    </div>
+                </div>
+            </div>
+        `;
     }
 
     // Group resolved incidents by day (max 5 days)
@@ -735,11 +940,33 @@ function renderIncidents(incidents) {
         `;
     }
 
+    const activeContainer = document.getElementById("active-incidents-container");
+    const bannerToggle = document.getElementById("status-banner-toggle");
+    
+    if (activeContainer && bannerToggle) {
+        if (active.length > 0) {
+            activeContainer.innerHTML = activeHtml;
+            bannerToggle.classList.remove("hidden");
+            statusBanner.classList.add("clickable");
+            
+            if (statusBanner.classList.contains("expanded")) {
+                activeContainer.classList.remove("hidden");
+            } else {
+                activeContainer.classList.add("hidden");
+            }
+        } else {
+            activeContainer.innerHTML = "";
+            activeContainer.classList.add("hidden");
+            bannerToggle.classList.add("hidden");
+            statusBanner.classList.remove("clickable");
+            statusBanner.classList.remove("expanded");
+        }
+    }
+
     const incidentsList = document.getElementById("incidents-list");
     if (incidentsList) {
         incidentsList.innerHTML = `
-            ${activeHtml ? `<div class="active-incidents-section"><h3 class="section-subtitle">Активные инциденты</h3>${activeHtml}</div>` : ""}
-            <div class="resolved-incidents-section" style="margin-top: 24px;">
+            <div class="resolved-incidents-section">
                 ${daysHtml}
             </div>
         `;
@@ -805,7 +1032,6 @@ function triggerManualRefresh() {
             manualRefreshBtn.classList.remove("spinning");
         }, 600);
     });
-    resetTimer();
 }
 
 // Populate the Server select dropdown in form

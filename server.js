@@ -3,6 +3,7 @@ import dotenv from "dotenv";
 import path from "path";
 import { fileURLToPath } from "url";
 import fs from "fs/promises";
+import { watch } from "fs";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import bcrypt from "bcryptjs";
@@ -108,6 +109,31 @@ async function initStorage() {
                 defaultView: "d",
                 showReportBtn: true,
                 footerText: `© 2026 ${process.env.DASHBOARD_TITLE || "Maybe VPN"}. Данные защищены.`,
+                announcement: {
+                    enabled: false,
+                    type: "info",
+                    text: "Внимание: планируются профилактические работы на стороне хостинг-провайдера."
+                },
+                support: {
+                    url: "https://t.me/maybe_support_bot",
+                    text: "Поддержка Telegram",
+                    email: "[EMAIL_ADDRESS]"
+                },
+                customLinks: [
+                    { name: "Официальный сайт", url: "https://maybevpn.org" },
+                    { name: "Личный кабинет", url: "https://maybevpn.org/cabinet" },
+                    { name: "Инструкции", url: "https://maybevpn.org/docs" }
+                ],
+                ui: {
+                    showPing: true,
+                    showUptimePercentages: true
+                },
+                groupMap: {
+                    "VPN": {
+                        "name": "Сеть VPN серверов",
+                        "icon": "fa-solid fa-shield-halved"
+                    }
+                },
                 monitorMap: [
                     { pattern: "DE", name: "Германия", code: "de" },
                     { pattern: "FL", name: "Финляндия", code: "fi" },
@@ -159,6 +185,19 @@ async function initStorage() {
     }
 }
 initStorage();
+
+try {
+    const configDir = path.dirname(configFilePath);
+    watch(configDir, (eventType, filename) => {
+        console.log(`[Config Watcher Debug] Event: ${eventType}, Filename: ${filename}`);
+        if (!filename || filename.toLowerCase() === "config.json") {
+            console.log("[Config Watcher] config.json was modified, clearing cache in memory.");
+            apiStatusCache = null;
+        }
+    });
+} catch (err) {
+    console.warn("[Config Watcher Warning] Failed to register watch listener on config directory:", err.message);
+}
 
 // Safe incidents loading that auto-converts legacy incident structures to new schema
 async function loadIncidentsSafely() {
@@ -565,6 +604,7 @@ app.post("/api/admin/incidents", requireAdminAuth, csrfCheck, async (req, res) =
             await fs.writeFile(incidentsFilePath, JSON.stringify(incidents, null, 2), "utf-8");
         });
 
+        apiStatusCache = null; // Invalidate cache on new incident
         res.status(201).json({ success: true, incident: newIncident });
     } catch (error) {
         console.error("Error creating incident:", error);
@@ -617,6 +657,7 @@ app.post("/api/admin/incidents/:id/updates", requireAdminAuth, csrfCheck, async 
             await fs.writeFile(incidentsFilePath, JSON.stringify(incidents, null, 2), "utf-8");
         });
 
+        apiStatusCache = null; // Invalidate cache on update
         res.json({ success: true });
     } catch (error) {
         if (error.message === "IncidentNotFound") {
@@ -654,6 +695,7 @@ app.post("/api/admin/incidents/:id/resolve", requireAdminAuth, csrfCheck, async 
             await fs.writeFile(incidentsFilePath, JSON.stringify(incidents, null, 2), "utf-8");
         });
 
+        apiStatusCache = null; // Invalidate cache on resolve
         res.json({ success: true });
     } catch (error) {
         if (error.message === "IncidentNotFound") {
@@ -744,6 +786,7 @@ app.post("/api/incidents", async (req, res) => {
             await fs.writeFile(incidentsFilePath, JSON.stringify(incidents, null, 2), "utf-8");
         });
 
+        apiStatusCache = null; // Invalidate cache on public incident
         res.status(201).json({ success: true, incident: newIncident });
     } catch (error) {
         console.error("Error saving incident:", error);
@@ -841,7 +884,7 @@ app.get("/api/status", async (req, res) => {
 
         const now = new Date();
         const nowUnixSec = Math.floor(now.getTime() / 1000);
-        
+
         // Boundaries for overall uptimes
         const ts24h = nowUnixSec - 24 * 3600;
         const ts7d = nowUnixSec - 7 * 24 * 3600;
@@ -878,7 +921,7 @@ app.get("/api/status", async (req, res) => {
             const dateStr = String(slotTime.getUTCDate()).padStart(2, '0');
             const hoursStr = String(slotTime.getUTCHours()).padStart(2, '0');
             const minsStr = String(slotTime.getUTCMinutes()).padStart(2, '0');
-            
+
             daySlots.push({
                 slot: `${hoursStr}:${minsStr}`,
                 time: slotTime.toISOString(),
@@ -966,17 +1009,17 @@ app.get("/api/status", async (req, res) => {
                     uptime60d = stats.total_60d > 0 ? Number(((stats.successful_60d / stats.total_60d) * 100).toFixed(2)) : 100.00;
                 }
 
-                // Query and map daily history (local timezone)
-                const yesterdayUtc = new Date(nowTime - 24 * 3600 * 1000);
+                // Query and map daily history (local timezone) - query 25h to cover the oldest slot fully
+                const yesterdayUtc = new Date(nowTime - 25 * 3600 * 1000);
                 const yesterdayUtcStr = yesterdayUtc.toISOString().substring(0, 19).replace('T', ' ');
 
                 const dailyRows = getDailyHistoryStmt.all(endpointId, yesterdayUtcStr);
                 const dailyMap = new Map(dailyRows.map(r => [r.local_slot, r]));
 
-                // Query hourly uptimes for last 24h as a fallback for pruned raw results
-                const hourlyRows = getHourlyUptimes24hStmt.all(endpointId, ts24h);
+                // Query hourly uptimes for last 25h as a fallback for pruned raw results
+                const hourlyRows = getHourlyUptimes24hStmt.all(endpointId, ts24h - 3600);
                 console.log(`  - loaded ${dailyRows.length} raw checks (results table) and ${hourlyRows.length} hourly aggregates (uptimes table)`);
-                
+
                 const hourlyMap = new Map();
                 hourlyRows.forEach(row => {
                     const hourDate = new Date(row.hour_unix_timestamp * 1000);
@@ -984,7 +1027,7 @@ app.get("/api/status", async (req, res) => {
                     const m = String(hourDate.getUTCMonth() + 1).padStart(2, '0');
                     const d = String(hourDate.getUTCDate()).padStart(2, '0');
                     const h = String(hourDate.getUTCHours()).padStart(2, '0');
-                    
+
                     hourlyMap.set(`${y}-${m}-${d} ${h}:00`, row);
                     hourlyMap.set(`${y}-${m}-${d} ${h}:30`, row);
                 });
@@ -1040,6 +1083,7 @@ app.get("/api/status", async (req, res) => {
             monitors.push({
                 id: service.name,
                 name: service.name,
+                group: service.group || "VPN",
                 type: "port", // compatibility
                 active: true,
                 status: status,
@@ -1076,6 +1120,31 @@ app.get("/api/status", async (req, res) => {
                 defaultView: "d",
                 showReportBtn: true,
                 footerText: `© 2026 ${process.env.DASHBOARD_TITLE || "Maybe VPN"}. Данные защищены.`,
+                announcement: {
+                    enabled: false,
+                    type: "info",
+                    text: "Внимание: планируются профилактические работы на стороне хостинг-провайдера."
+                },
+                support: {
+                    url: "https://t.me/maybe_vpn_support",
+                    text: "Поддержка Telegram",
+                    email: "support@maybevpn.org"
+                },
+                customLinks: [
+                    { name: "Официальный сайт", url: "https://maybevpn.org" },
+                    { name: "Личный кабинет", url: "https://maybevpn.org/cabinet" },
+                    { name: "Инструкции", url: "https://maybevpn.org/docs" }
+                ],
+                ui: {
+                    showPing: true,
+                    showUptimePercentages: true
+                },
+                groupMap: {
+                    "VPN": {
+                        "name": "Сеть VPN серверов",
+                        "icon": "fa-solid fa-shield-halved"
+                    }
+                },
                 monitorMap: [
                     { pattern: "DE", name: "Германия", code: "de" },
                     { pattern: "FL", name: "Финляндия", code: "fi" },
