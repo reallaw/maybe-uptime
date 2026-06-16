@@ -1,0 +1,233 @@
+{
+  "title": "Uptime Status",
+  "refreshInterval": 30,
+  "defaultView": "d",
+  "showReportBtn": true,
+  "footerText": "© 2026 Uptime Status. Данные защищены.",
+  "announcement": {
+    "enabled": false,
+    "type": "info",
+    "text": "Внимание: планируются профилактические работы на стороне хостинг-провайдера"
+  },
+  "support": {
+    "url": "https://t.me/example_support_bot",
+    "text": "Поддержка Telegram"
+  },
+  "customLinks": [
+    {
+      "name": "Официальный сайт",
+      "url": "https://example.com"
+    },
+    {
+      "name": "Инструкции",
+      "url": "https://example.com/docs"
+    }
+  ],
+  "ui": {
+    "showPing": true,
+    "showUptimePercentages": true
+  },
+  "groupMap": {
+    "VPN": {
+      "name": "VPN",
+      "icon": "fa-solid fa-shield-halved"
+    }
+  },
+  "monitorMap": [
+    {
+      "pattern": "DE",
+      "name": "Германия",
+      "code": "de"
+    },
+    {
+      "pattern": "FI",
+      "name": "Финляндия",
+      "code": "fi"
+    },
+    {
+      "pattern": "NL",
+      "name": "Нидерланды",
+      "code": "nl"
+    },
+    {
+      "pattern": "SE",
+      "name": "Швеция",
+      "code": "se"
+    },
+    {
+      "pattern": "US",
+      "name": "США",
+      "code": "us"
+    },
+    {
+      "pattern": "GB",
+      "name": "Великобритания",
+      "code": "gb"
+    },
+    {
+      "pattern": "UK",
+      "name": "Великобритания",
+      "code": "gb"
+    },
+    {
+      "pattern": "FR",
+      "name": "Франция",
+      "code": "fr"
+    },
+    {
+      "pattern": "PL",
+      "name": "Польша",
+      "code": "pl"
+    },
+    {
+      "pattern": "KZ",
+      "name": "Казахстан",
+      "code": "kz"
+    },
+    {
+      "pattern": "TR",
+      "name": "Турция",
+      "code": "tr"
+    },
+    {
+      "pattern": "RU",
+      "name": "Россия",
+      "code": "ru"
+    },
+    {
+      "pattern": "UA",
+      "name": "Украина",
+      "code": "ua"
+    },
+    {
+      "pattern": "AT",
+      "name": "Австрия",
+      "code": "at"
+    },
+    {
+      "pattern": "CH",
+      "name": "Швейцария",
+      "code": "ch"
+    },
+    {
+      "pattern": "ES",
+      "name": "Испания",
+      "code": "es"
+    },
+    {
+      "pattern": "IT",
+      "name": "Италия",
+      "code": "it"
+    },
+    {
+      "pattern": "CA",
+      "name": "Канада",
+      "code": "ca"
+    },
+    {
+      "pattern": "JP",
+      "name": "Япония",
+      "code": "jp"
+    },
+    {
+      "pattern": "SG",
+      "name": "Сингапур",
+      "code": "sg"
+    },
+    {
+      "pattern": "HK",
+      "name": "Гонконг",
+      "code": "hk"
+    },
+    {
+      "pattern": "AU",
+      "name": "Австралия",
+      "code": "au"
+    },
+    {
+      "pattern": "NO",
+      "name": "Норвегия",
+      "code": "no"
+    },
+    {
+      "pattern": "DK",
+      "name": "Дания",
+      "code": "dk"
+    },
+    {
+      "pattern": "CZ",
+      "name": "Чехия",
+      "code": "cz"
+    },
+    {
+      "pattern": "BG",
+      "name": "Болгария",
+      "code": "bg"
+    },
+    {
+      "pattern": "RO",
+      "name": "Румыния",
+      "code": "ro"
+    },
+    {
+      "pattern": "HU",
+      "name": "Венгрия",
+      "code": "hu"
+    },
+    {
+      "pattern": "EE",
+      "name": "Эстония",
+      "code": "ee"
+    },
+    {
+      "pattern": "LV",
+      "name": "Латвия",
+      "code": "lv"
+    },
+    {
+      "pattern": "LT",
+      "name": "Литва",
+      "code": "lt"
+    },
+    {
+      "pattern": "IE",
+      "name": "Ирландия",
+      "code": "ie"
+    },
+    {
+      "pattern": "IS",
+      "name": "Исландия",
+      "code": "is"
+    },
+    {
+      "pattern": "CY",
+      "name": "Кипр",
+      "code": "cy"
+    },
+    {
+      "pattern": "AE",
+      "name": "ОАЭ",
+      "code": "ae"
+    },
+    {
+      "pattern": "IN",
+      "name": "Индия",
+      "code": "in"
+    },
+    {
+      "pattern": "KR",
+      "name": "Южная Корея",
+      "code": "kr"
+    },
+    {
+      "pattern": "BR",
+      "name": "Бразилия",
+      "code": "br"
+    },
+    {
+      "pattern": "MX",
+      "name": "Мексика",
+      "code": "mx"
+    }
+  ]
+}

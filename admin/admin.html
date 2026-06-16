@@ -37,8 +37,17 @@
                 <button class="tab-btn active" data-tab="incidents">
                     <i class="fa-solid fa-triangle-exclamation"></i> Управление инцидентами
                 </button>
+                <button class="tab-btn" data-tab="maintenance" id="tab-maintenance-btn">
+                    <i class="fa-solid fa-wrench"></i> Тех. обслуживание
+                </button>
                 <button class="tab-btn" data-tab="tickets" id="tab-tickets-btn">
                     <i class="fa-solid fa-ticket"></i> Обращения пользователей
+                </button>
+                <!-- <button class="tab-btn" data-tab="analytics" id="tab-analytics-btn">
+                    <i class="fa-solid fa-chart-simple"></i> Аналитика жалоб
+                </button> -->
+                <button class="tab-btn" data-tab="settings" id="tab-settings-btn">
+                    <i class="fa-solid fa-gear"></i> Настройки
                 </button>
             </div>
 
@@ -116,11 +125,69 @@
                 </div>
             </div>
 
+            <!-- Tab Content: Maintenance -->
+            <div class="tab-content" id="content-maintenance">
+                <div class="admin-grid">
+                    <!-- Left: Create Maintenance -->
+                    <div class="admin-card">
+                        <h2 class="card-title"><i class="fa-solid fa-wrench"></i> Запланировать работы</h2>
+                        <form id="maintenance-form">
+                            <div class="form-group">
+                                <label for="maint-title">Заголовок работ <span class="required">*</span></label>
+                                <input type="text" id="maint-title" placeholder="Например, Обновление ядра на узлах"
+                                    required>
+                            </div>
+                            <div class="form-group">
+                                <label for="maint-desc">Описание работ <span class="required">*</span></label>
+                                <textarea id="maint-desc" rows="3"
+                                    placeholder="Подробности о проводимых технических работах..." required></textarea>
+                            </div>
+                            <div class="datetime-row">
+                                <div class="form-group">
+                                    <label for="maint-start">Дата и время начала <span class="required">*</span></label>
+                                    <div class="datetime-input-wrapper">
+                                        <i class="fa-regular fa-calendar-plus"></i>
+                                        <input type="datetime-local" id="maint-start" required>
+                                    </div>
+                                </div>
+                                <div class="form-group">
+                                    <label for="maint-end">Дата и время окончания <span
+                                            class="required">*</span></label>
+                                    <div class="datetime-input-wrapper">
+                                        <i class="fa-regular fa-calendar-check"></i>
+                                        <input type="datetime-local" id="maint-end" required>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="form-group">
+                                <label>Затронутые серверы</label>
+                                <div class="servers-checkboxes" id="maint-servers-list">
+                                    <div class="loading-small">Загрузка серверов...</div>
+                                </div>
+                            </div>
+                            <button type="submit" class="btn btn-primary" style="width: 100%; margin-top: 12px;"
+                                id="maint-submit-btn">
+                                <span class="btn-text">Запланировать работы</span>
+                            </button>
+                        </form>
+                    </div>
+
+                    <!-- Right: Active/Scheduled Maintenances List -->
+                    <div class="admin-card">
+                        <h2 class="card-title"><i class="fa-solid fa-calendar-check"></i> Запланированные работы</h2>
+                        <div id="maintenances-container">
+                            <div class="loading-state">Загрузка списка работ...</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
             <!-- Tab Content: Tickets -->
             <div class="tab-content" id="content-tickets">
                 <div class="admin-card">
                     <div class="tickets-header">
-                        <h2 class="card-title" style="margin: 0;"><i class="fa-solid fa-list-check"></i> Поступившие
+                        <h2 class="card-title card-title_border_none" style="margin: 0;"><i
+                                class="fa-solid fa-list-check"></i> Поступившие
                             обращения</h2>
 
                         <!-- Filters -->
@@ -149,9 +216,6 @@
                             <thead>
                                 <tr>
                                     <th>Клиент</th>
-                                    <th>Оператор</th>
-                                    <th>Устройство</th>
-                                    <th>Сервер</th>
                                     <th>Описание проблемы</th>
                                     <th>Дата</th>
                                     <th>Статус обращения</th>
@@ -160,7 +224,7 @@
                             </thead>
                             <tbody id="tickets-table-body">
                                 <tr>
-                                    <td colspan="8"
+                                    <td colspan="5"
                                         style="text-align: center; padding: 48px; color: var(--color-text-muted);">
                                         Загрузка списка обращений...
                                     </td>
@@ -168,6 +232,257 @@
                             </tbody>
                         </table>
                     </div>
+                </div>
+            </div>
+
+            <!-- Tab Content: Analytics (Disabled) -->
+            <!--
+            <div class="tab-content" id="content-analytics">
+                <div class="analytics-dashboard">
+                    <div class="metrics-grid">
+                        <div class="metric-card">
+                            <span class="metric-title">Всего жалоб</span>
+                            <span class="metric-value" id="analytic-total">0</span>
+                        </div>
+                        <div class="metric-card unresolved">
+                            <span class="metric-title">Активные жалобы</span>
+                            <span class="metric-value" id="analytic-new">0</span>
+                        </div>
+                        <div class="metric-card resolved">
+                            <span class="metric-title">Решенные сбои</span>
+                            <span class="metric-value" id="analytic-resolved">0</span>
+                        </div>
+                    </div>
+
+                    <div class="analytics-grid">
+                        <div class="admin-card">
+                            <h2 class="card-title"><i class="fa-solid fa-server"></i> Топ проблемных серверов</h2>
+                            <div class="dist-list" id="dist-servers">
+                                <div class="loading-small">Загрузка данных...</div>
+                            </div>
+                        </div>
+                        <div class="admin-card">
+                            <h2 class="card-title"><i class="fa-solid fa-wifi"></i> Распределение по операторам</h2>
+                            <div class="dist-list" id="dist-operators">
+                                <div class="loading-small">Загрузка данных...</div>
+                            </div>
+                        </div>
+                        <div class="admin-card">
+                            <h2 class="card-title"><i class="fa-solid fa-mobile-screen"></i> Распределение по устройствам</h2>
+                            <div class="dist-list" id="dist-devices">
+                                <div class="loading-small">Загрузка данных...</div>
+                            </div>
+                        </div>
+                        <div class="admin-card">
+                            <h2 class="card-title"><i class="fa-solid fa-location-dot"></i> Распределение по регионам</h2>
+                            <div class="dist-list" id="dist-locations">
+                                <div class="loading-small">Загрузка данных...</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            -->
+
+            <!-- Tab Content: Settings -->
+            <div class="tab-content" id="content-settings">
+                <div class="admin-card settings-card">
+                    <h2 class="card-title"><i class="fa-solid fa-sliders"></i> Настройки конфигурации системы</h2>
+                    <form id="settings-form">
+                        <!-- Site Settings Section -->
+                        <div class="settings-section">
+                            <h3><i class="fa-solid fa-circle-info"></i> Основные настройки</h3>
+                            <div class="form-group">
+                                <label for="set-title">Название страницы (Заголовок) <span
+                                        class="required">*</span></label>
+                                <input type="text" id="set-title" placeholder="Uptime Status" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="set-footer">Копирайт в подвале страницы <span
+                                        class="required">*</span></label>
+                                <input type="text" id="set-footer" placeholder="© 2026 Uptime Status" required>
+                            </div>
+                            <div class="form-row"
+                                style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; margin-bottom: 20px;">
+                                <div class="form-group" style="margin-bottom: 0;">
+                                    <label for="set-refresh-interval">Интервал автообновления данных</label>
+                                    <select id="set-refresh-interval">
+                                        <option value="15">15 секунд</option>
+                                        <option value="30">30 секунд</option>
+                                        <option value="60">1 минута</option>
+                                        <option value="120">2 минуты</option>
+                                    </select>
+                                </div>
+                                <div class="form-group" style="margin-bottom: 0;">
+                                    <label for="set-default-view">Режим отображения по умолчанию</label>
+                                    <select id="set-default-view">
+                                        <option value="d">Суточный график (24 часа)</option>
+                                        <option value="m">История за весь период</option>
+                                    </select>
+                                </div>
+                                <div class="form-group" style="margin-bottom: 0;">
+                                    <label for="set-history-days">Глубина истории на главной (дней)</label>
+                                    <select id="set-history-days">
+                                        <option value="30">30 дней</option>
+                                        <option value="60">60 дней</option>
+                                        <option value="90">90 дней</option>
+                                        <option value="120">120 дней</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="form-group switch-group">
+                                <div class="switch-container">
+                                    <label class="switch">
+                                        <input type="checkbox" id="set-show-report-btn">
+                                        <span class="slider"></span>
+                                    </label>
+                                    <span class="switch-label">Показывать кнопку «Сообщить о сбое» для
+                                        пользователей</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- UI Options Section -->
+                        <div class="settings-section">
+                            <h3><i class="fa-solid fa-desktop"></i> Настройки отображения (UI)</h3>
+                            <div class="form-group switch-group">
+                                <div class="switch-container">
+                                    <label class="switch">
+                                        <input type="checkbox" id="set-ui-show-ping">
+                                        <span class="slider"></span>
+                                    </label>
+                                    <span class="switch-label">Показывать текущий пинг серверов в деталях</span>
+                                </div>
+                            </div>
+                            <div class="form-group switch-group">
+                                <div class="switch-container">
+                                    <label class="switch">
+                                        <input type="checkbox" id="set-ui-show-uptime">
+                                        <span class="slider"></span>
+                                    </label>
+                                    <span class="switch-label">Показывать проценты аптайма (1 день и весь период)</span>
+                                </div>
+                            </div>
+                            <div class="form-group switch-group">
+                                <div class="switch-container">
+                                    <label class="switch">
+                                        <input type="checkbox" id="set-ui-show-flags">
+                                        <span class="slider"></span>
+                                    </label>
+                                    <span class="switch-label">Показывать флаги стран у серверов</span>
+                                </div>
+                            </div>
+                            <div class="form-group switch-group">
+                                <div class="switch-container">
+                                    <label class="switch">
+                                        <input type="checkbox" id="set-ui-show-incidents">
+                                        <span class="slider"></span>
+                                    </label>
+                                    <span class="switch-label">Показывать прошедшие инциденты на главной</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Watcher Settings Section -->
+                        <div class="settings-section">
+                            <h3><i class="fa-solid fa-eye"></i> Настройки авто-инцидентов (Watcher)</h3>
+                            <div class="form-group switch-group" style="margin-top: 12px; margin-bottom: 20px;">
+                                <div class="switch-container">
+                                    <label class="switch">
+                                        <input type="checkbox" id="set-auto-enabled">
+                                        <span class="slider"></span>
+                                    </label>
+                                    <span class="switch-label">Включить автоматический мониторинг жалоб</span>
+                                </div>
+                            </div>
+                            <div class="form-row"
+                                style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 20px;">
+                                <div class="form-group" style="margin-bottom: 0;">
+                                    <label for="set-auto-threshold">Порог жалоб для создания инцидента (за 15
+                                        мин)</label>
+                                    <input type="number" id="set-auto-threshold" min="1" max="50" placeholder="3"
+                                        required>
+                                </div>
+                                <div class="form-group" style="margin-bottom: 0;">
+                                    <label for="set-auto-severity">Критичность авто-инцидента</label>
+                                    <select id="set-auto-severity">
+                                        <option value="degraded">Degraded (Замедление)</option>
+                                        <option value="partial_outage">Partial Outage (Нестабилен)</option>
+                                        <option value="major_outage">Major Outage (Отключен)</option>
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Support Section -->
+                        <div class="settings-section">
+                            <h3><i class="fa-solid fa-envelope-open-text"></i> Контакты поддержки</h3>
+                            <div class="form-group">
+                                <label for="set-support-url">Telegram ссылка (URL) поддержки</label>
+                                <input type="text" id="set-support-url" placeholder="https://t.me/maybe_support_bot">
+                            </div>
+                            <div class="form-group">
+                                <label for="set-support-text">Текст кнопки поддержки в модальном окне</label>
+                                <input type="text" id="set-support-text" placeholder="Поддержка Telegram">
+                            </div>
+                            <div class="form-group">
+                                <label for="set-support-email">Электронная почта (Email) поддержки</label>
+                                <input type="text" id="set-support-email" placeholder="support@maybevpn.org">
+                            </div>
+                            <div class="form-group">
+                                <label for="set-support-kb-url">Ссылка на базу знаний / инструкции (URL)</label>
+                                <input type="text" id="set-support-kb-url" placeholder="https://maybevpn.org/docs">
+                            </div>
+                            <div class="form-group">
+                                <label for="set-support-kb-text">Текст ссылки на базу знаний</label>
+                                <input type="text" id="set-support-kb-text" placeholder="Инструкции и FAQ">
+                            </div>
+                        </div>
+
+                        <!-- Announcement Section -->
+                        <div class="settings-section">
+                            <h3><i class="fa-solid fa-bullhorn"></i> Баннер важного анонса (Announcement)</h3>
+                            <div class="form-group switch-group">
+                                <div class="switch-container">
+                                    <label class="switch">
+                                        <input type="checkbox" id="set-ann-enabled">
+                                        <span class="slider"></span>
+                                    </label>
+                                    <span class="switch-label">Включить анонс на главной странице</span>
+                                </div>
+                            </div>
+                            <div class="form-group">
+                                <label for="set-ann-type">Тип баннера анонса</label>
+                                <select id="set-ann-type">
+                                    <option value="info">Информационный (Синий)</option>
+                                    <option value="warning">Предупреждающий (Желтый)</option>
+                                    <option value="error">Ошибка/Критический (Красный)</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label for="set-ann-text">Текст анонса</label>
+                                <textarea id="set-ann-text" rows="3"
+                                    placeholder="Введите текст сообщения анонса..."></textarea>
+                            </div>
+                        </div>
+
+                        <!-- Footer Links Section -->
+                        <div class="settings-section">
+                            <h3><i class="fa-solid fa-link"></i> Пользовательские ссылки в футере</h3>
+                            <div id="footer-links-editor"
+                                style="display: flex; flex-direction: column; gap: 12px; margin-bottom: 16px;">
+                                <!-- Dynamic links rows will render here -->
+                            </div>
+                            <button type="button" class="btn btn-secondary btn-sm" id="btn-add-footer-link"
+                                style="max-width: 200px;">
+                                <i class="fa-solid fa-plus"></i> Добавить ссылку
+                            </button>
+                        </div>
+
+                        <button type="submit" class="btn btn-primary btn-save-settings" id="settings-submit-btn">
+                            <i class="fa-solid fa-floppy-disk"></i> Сохранить настройки
+                        </button>
+                    </form>
                 </div>
             </div>
         </main>

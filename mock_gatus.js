@@ -8,13 +8,13 @@ function generateResults(serviceName) {
     const now = Date.now();
     const intervalMs = 120 * 1000;
     const numChecks = 21600;
-    
+
     for (let i = numChecks - 1; i >= 0; i--) {
         const timestamp = new Date(now - i * intervalMs);
         let success = true;
         let errors = [];
-        
-        if (serviceName === "FL 443") {
+
+        if (serviceName === "FI 443") {
             const hours = timestamp.getUTCHours();
             const day = timestamp.getUTCDate();
             const month = timestamp.getUTCMonth();
@@ -28,7 +28,7 @@ function generateResults(serviceName) {
                 errors = ["HTTP 502 Bad Gateway"];
             }
         }
-        
+
         results.push({
             timestamp: timestamp.toISOString(),
             success: success,
@@ -36,7 +36,7 @@ function generateResults(serviceName) {
             errors: errors
         });
     }
-    
+
     return results;
 }
 
@@ -47,11 +47,11 @@ const mockData = {
         key: "VPN_DE 443",
         results: generateResults("DE 443")
     },
-    "FL 443": {
-        name: "FL 443",
+    "FI 443": {
+        name: "FI 443",
         group: "VPN",
-        key: "VPN_FL 443",
-        results: generateResults("FL 443")
+        key: "VPN_FI 443",
+        results: generateResults("FI 443")
     },
     "NL 443": {
         name: "NL 443",

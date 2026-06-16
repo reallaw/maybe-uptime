@@ -55,6 +55,7 @@ const CACHE_TTL_MS = 60 * 1000;
 const ticketsFilePath = path.join(__dirname, "data", "tickets.json");
 const incidentsFilePath = path.join(__dirname, "data", "incidents.json");
 const configFilePath = path.join(__dirname, "data", "config.json");
+const maintenancesFilePath = path.join(__dirname, "data", "maintenances.json");
 
 // Queue/locking system for sequential file operations to prevent write corruption
 const fileLocks = {};
@@ -99,6 +100,13 @@ async function initStorage() {
             await fs.writeFile(incidentsFilePath, JSON.stringify([], null, 2), "utf-8");
         }
 
+        // Initialize maintenances file
+        try {
+            await fs.access(maintenancesFilePath);
+        } catch {
+            await fs.writeFile(maintenancesFilePath, JSON.stringify([], null, 2), "utf-8");
+        }
+
         // Initialize configuration settings file
         try {
             await fs.access(configFilePath);
@@ -139,7 +147,7 @@ async function initStorage() {
                     { pattern: "FL", name: "Финляндия", code: "fi" },
                     { pattern: "FI", name: "Финляндия", code: "fi" },
                     { pattern: "NL", name: "Нидерланды", code: "nl" },
-                    { pattern: "SW", name: "Швеция", code: "se" },
+                    { pattern: "SE", name: "Швеция", code: "se" },
                     { pattern: "SE", name: "Швеция", code: "se" },
                     { pattern: "US", name: "США", code: "us" },
                     { pattern: "GB", name: "Великобритания", code: "gb" },
@@ -260,6 +268,20 @@ async function loadIncidentsSafely() {
     });
 }
 
+async function loadMaintenancesSafely() {
+    return await executeLocked(maintenancesFilePath, async () => {
+        try {
+            const fileContent = await fs.readFile(maintenancesFilePath, "utf-8");
+            let maintenances = JSON.parse(fileContent);
+            if (!Array.isArray(maintenances)) maintenances = [];
+            return maintenances;
+        } catch (err) {
+            console.warn("Could not read maintenances file, returning empty array");
+            return [];
+        }
+    });
+}
+
 // Rate limiting for admin login (max 5 requests per 15 minutes from same IP)
 const loginLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
@@ -324,6 +346,7 @@ function csrfCheck(req, res, next) {
 // Whitelists for ticket validation
 const allowedOperators = ["МТС", "МГТС", "Билайн", "МегаФон", "Теле2", "Ростелеком", "Другой"];
 const allowedDevices = ["iOS", "Android", "Windows", "macOS", "Linux", "Роутер", "Другое", "Другой"];
+const allowedLocations = ["Москва", "Санкт-Петербург", "Краснодар", "Новосибирск", "Владивосток", "Другой"];
 
 // Rate limiting for tickets submission (max 5 requests per 10 minutes from same IP)
 const ticketLimiter = rateLimit({
@@ -352,7 +375,7 @@ app.get("/api/tickets", async (req, res) => {
 // API endpoint to submit a new user ticket (with honeypot, limits and validators)
 app.post("/api/tickets", ticketLimiter, async (req, res) => {
     try {
-        const { client, operator, device, serverId, serverName, description, website } = req.body;
+        const { client, operator, device, location, serverId, serverName, description, website } = req.body;
 
         // 1. Honeypot check (hidden field populated by spam bots)
         if (website) {
@@ -365,10 +388,11 @@ app.post("/api/tickets", ticketLimiter, async (req, res) => {
         const descTrimmed = String(description || "").trim();
         const operatorVal = String(operator || "").trim();
         const deviceVal = String(device || "").trim();
+        const locationVal = String(location || "").trim();
         const serverNameVal = String(serverName || "").trim();
 
         // 3. Strict Server-Side Validation
-        if (!clientTrimmed || !operatorVal || !deviceVal || !serverNameVal || !descTrimmed) {
+        if (!clientTrimmed || !operatorVal || !deviceVal || !locationVal || !serverNameVal || !descTrimmed) {
             return res.status(400).json({
                 success: false,
                 error: "Все обязательные поля должны быть заполнены."
@@ -403,6 +427,13 @@ app.post("/api/tickets", ticketLimiter, async (req, res) => {
             });
         }
 
+        if (!allowedLocations.includes(locationVal)) {
+            return res.status(400).json({
+                success: false,
+                error: "Указан некорректный регион / город."
+            });
+        }
+
         // Clean serverId to prevent injection
         const serverIdClean = serverId ? String(serverId).replace(/[^a-zA-Z0-9_\-]/g, "") : null;
 
@@ -411,6 +442,7 @@ app.post("/api/tickets", ticketLimiter, async (req, res) => {
             client: clientTrimmed,
             operator: operatorVal,
             device: deviceVal,
+            location: locationVal,
             serverId: serverIdClean,
             serverName: serverNameVal,
             description: descTrimmed,
@@ -516,6 +548,167 @@ app.get("/api/admin/tickets", requireAdminAuth, async (req, res) => {
     }
 });
 
+// Get configuration settings (admin)
+app.get("/api/admin/config", requireAdminAuth, async (req, res) => {
+    try {
+        const configContent = await fs.readFile(configFilePath, "utf-8");
+        const config = JSON.parse(configContent);
+        res.json({ success: true, config });
+    } catch (error) {
+        console.error("Error reading config:", error);
+        res.status(500).json({ success: false, error: "Не удалось загрузить настройки." });
+    }
+});
+
+// Update configuration settings (admin)
+app.post("/api/admin/config", requireAdminAuth, csrfCheck, async (req, res) => {
+    try {
+        const { 
+            title, 
+            footerText, 
+            showReportBtn, 
+            supportUrl, 
+            supportText, 
+            supportEmail,
+            supportKbUrl,
+            supportKbText,
+            announcementEnabled, 
+            announcementType, 
+            announcementText,
+            refreshInterval,
+            defaultView,
+            uiShowPing,
+            uiShowUptimePercentages,
+            uiShowFlags,
+            uiShowIncidents,
+            customLinks,
+            historyDays,
+            autoIncidentThreshold,
+            autoIncidentSeverity,
+            autoIncidentEnabled
+        } = req.body;
+        
+        if (!title || !footerText) {
+            return res.status(400).json({ success: false, error: "Название сайта и копирайт в футере обязательны." });
+        }
+
+        await executeLocked(configFilePath, async () => {
+            let currentConfig = {};
+            try {
+                const configContent = await fs.readFile(configFilePath, "utf-8");
+                currentConfig = JSON.parse(configContent);
+            } catch (e) {
+                currentConfig = {};
+            }
+
+            currentConfig.title = String(title).trim();
+            currentConfig.footerText = String(footerText).trim();
+            currentConfig.showReportBtn = !!showReportBtn;
+
+            // Refresh interval & default view
+            const interval = Number(refreshInterval);
+            currentConfig.refreshInterval = !isNaN(interval) && interval > 0 ? interval : 30;
+            currentConfig.defaultView = ["d", "m"].includes(defaultView) ? defaultView : "d";
+
+            // History days
+            const days = Number(historyDays);
+            currentConfig.historyDays = !isNaN(days) && days > 0 ? days : 60;
+
+            // Watcher triggers
+            const threshold = Number(autoIncidentThreshold);
+            currentConfig.autoIncidentThreshold = !isNaN(threshold) && threshold > 0 ? threshold : 3;
+            currentConfig.autoIncidentSeverity = ["degraded", "partial_outage", "major_outage"].includes(autoIncidentSeverity) ? autoIncidentSeverity : "degraded";
+            currentConfig.autoIncidentEnabled = !!autoIncidentEnabled;
+
+            if (!currentConfig.support) currentConfig.support = {};
+            currentConfig.support.url = String(supportUrl || "").trim();
+            currentConfig.support.text = String(supportText || "").trim();
+            currentConfig.support.email = String(supportEmail || "").trim();
+            currentConfig.support.kbUrl = String(supportKbUrl || "").trim();
+            currentConfig.support.kbText = String(supportKbText || "").trim();
+
+            if (!currentConfig.announcement) currentConfig.announcement = {};
+            currentConfig.announcement.enabled = !!announcementEnabled;
+            currentConfig.announcement.type = ["info", "warning", "error"].includes(announcementType) ? announcementType : "info";
+            currentConfig.announcement.text = String(announcementText || "").trim();
+
+            if (!currentConfig.ui) currentConfig.ui = {};
+            currentConfig.ui.showPing = !!uiShowPing;
+            currentConfig.ui.showUptimePercentages = !!uiShowUptimePercentages;
+            currentConfig.ui.showFlags = !!uiShowFlags;
+            currentConfig.ui.showIncidents = !!uiShowIncidents;
+
+            // Custom links parsing
+            if (Array.isArray(customLinks)) {
+                currentConfig.customLinks = customLinks
+                     .map(link => ({
+                        name: String(link.name || "").trim(),
+                        url: String(link.url || "").trim()
+                    }))
+                    .filter(link => link.name && link.url);
+            } else {
+                currentConfig.customLinks = [];
+            }
+
+            await fs.writeFile(configFilePath, JSON.stringify(currentConfig, null, 2), "utf-8");
+        });
+
+        // Invalidate overall cache
+        apiStatusCache = null;
+        res.json({ success: true });
+    } catch (error) {
+        console.error("Error saving config:", error);
+        res.status(500).json({ success: false, error: "Не удалось сохранить настройки." });
+    }
+});
+
+// Get ticket analytics data (admin)
+app.get("/api/admin/tickets/analytics", requireAdminAuth, async (req, res) => {
+    try {
+        const data = await fs.readFile(ticketsFilePath, "utf-8");
+        const tickets = JSON.parse(data);
+        
+        const total = tickets.length;
+        const newCount = tickets.filter(t => t.status === "new" || t.status === "investigating").length;
+        const resolvedCount = tickets.filter(t => t.status === "resolved").length;
+
+        const operators = {};
+        const devices = {};
+        const servers = {};
+        const locations = {};
+
+        tickets.forEach(ticket => {
+            const op = ticket.operator || "Другой";
+            operators[op] = (operators[op] || 0) + 1;
+
+            const dev = ticket.device || "Другое";
+            devices[dev] = (devices[dev] || 0) + 1;
+
+            const srv = ticket.serverName || "Неизвестный сервер";
+            servers[srv] = (servers[srv] || 0) + 1;
+
+            const loc = ticket.location || "Не указан";
+            locations[loc] = (locations[loc] || 0) + 1;
+        });
+
+        res.json({
+            success: true,
+            analytics: {
+                total,
+                newCount,
+                resolvedCount,
+                operators,
+                devices,
+                servers,
+                locations
+            }
+        });
+    } catch (error) {
+        console.error("Error reading analytics:", error);
+        res.status(500).json({ success: false, error: "Не удалось загрузить аналитику." });
+    }
+});
+
 // Update ticket status (admin)
 app.post("/api/admin/tickets/:id/status", requireAdminAuth, csrfCheck, async (req, res) => {
     try {
@@ -527,8 +720,14 @@ app.post("/api/admin/tickets/:id/status", requireAdminAuth, csrfCheck, async (re
         }
 
         await executeLocked(ticketsFilePath, async () => {
-            const data = await fs.readFile(ticketsFilePath, "utf-8");
-            let tickets = JSON.parse(data);
+            let tickets = [];
+            try {
+                const data = await fs.readFile(ticketsFilePath, "utf-8");
+                tickets = JSON.parse(data);
+            } catch (err) {
+                console.warn("Could not read tickets file, resetting to empty array:", err.message);
+                tickets = [];
+            }
             if (!Array.isArray(tickets)) tickets = [];
 
             const index = tickets.findIndex(t => String(t.id) === String(id));
@@ -596,8 +795,14 @@ app.post("/api/admin/incidents", requireAdminAuth, csrfCheck, async (req, res) =
         };
 
         await executeLocked(incidentsFilePath, async () => {
-            const data = await fs.readFile(incidentsFilePath, "utf-8");
-            let incidents = JSON.parse(data);
+            let incidents = [];
+            try {
+                const data = await fs.readFile(incidentsFilePath, "utf-8");
+                incidents = JSON.parse(data);
+            } catch (err) {
+                console.warn("Could not read incidents file, resetting to empty array:", err.message);
+                incidents = [];
+            }
             if (!Array.isArray(incidents)) incidents = [];
 
             incidents.unshift(newIncident);
@@ -629,8 +834,14 @@ app.post("/api/admin/incidents/:id/updates", requireAdminAuth, csrfCheck, async 
         }
 
         await executeLocked(incidentsFilePath, async () => {
-            const data = await fs.readFile(incidentsFilePath, "utf-8");
-            let incidents = JSON.parse(data);
+            let incidents = [];
+            try {
+                const data = await fs.readFile(incidentsFilePath, "utf-8");
+                incidents = JSON.parse(data);
+            } catch (err) {
+                console.warn("Could not read incidents file, resetting to empty array:", err.message);
+                incidents = [];
+            }
             if (!Array.isArray(incidents)) incidents = [];
 
             const index = incidents.findIndex(inc => String(inc.id) === String(id));
@@ -674,8 +885,14 @@ app.post("/api/admin/incidents/:id/resolve", requireAdminAuth, csrfCheck, async 
         const { id } = req.params;
 
         await executeLocked(incidentsFilePath, async () => {
-            const data = await fs.readFile(incidentsFilePath, "utf-8");
-            let incidents = JSON.parse(data);
+            let incidents = [];
+            try {
+                const data = await fs.readFile(incidentsFilePath, "utf-8");
+                incidents = JSON.parse(data);
+            } catch (err) {
+                console.warn("Could not read incidents file, resetting to empty array:", err.message);
+                incidents = [];
+            }
             if (!Array.isArray(incidents)) incidents = [];
 
             const index = incidents.findIndex(inc => String(inc.id) === String(id));
@@ -703,6 +920,93 @@ app.post("/api/admin/incidents/:id/resolve", requireAdminAuth, csrfCheck, async 
         }
         console.error("Error resolving incident:", error);
         res.status(500).json({ success: false, error: "Не удалось закрыть инцидент." });
+    }
+});
+
+// Get all maintenances (admin)
+app.get("/api/admin/maintenances", requireAdminAuth, async (req, res) => {
+    try {
+        const maintenances = await loadMaintenancesSafely();
+        res.json({ success: true, list: maintenances });
+    } catch (error) {
+        console.error("Error loading maintenances:", error);
+        res.status(500).json({ success: false, error: "Не удалось загрузить запланированные работы." });
+    }
+});
+
+// Create new maintenance (admin)
+app.post("/api/admin/maintenances", requireAdminAuth, csrfCheck, async (req, res) => {
+    try {
+        const { title, description, startDate, endDate, affectedServers } = req.body;
+
+        const titleTrimmed = String(title || "").trim();
+        const descTrimmed = String(description || "").trim();
+
+        if (!titleTrimmed || !descTrimmed || !startDate || !endDate) {
+            return res.status(400).json({ success: false, error: "Все поля (заголовок, описание, даты начала и окончания) обязательны." });
+        }
+
+        const start = new Date(startDate);
+        const end = new Date(endDate);
+
+        if (isNaN(start.getTime()) || isNaN(end.getTime())) {
+            return res.status(400).json({ success: false, error: "Некорректный формат дат." });
+        }
+
+        if (start >= end) {
+            return res.status(400).json({ success: false, error: "Дата начала должна быть меньше даты окончания." });
+        }
+
+        const servers = Array.isArray(affectedServers) ? affectedServers.map(s => String(s).trim()) : [];
+
+        const newMaintenance = {
+            id: Date.now().toString(36) + Math.random().toString(36).substring(2, 5),
+            title: titleTrimmed,
+            description: descTrimmed,
+            startDate: start.toISOString(),
+            endDate: end.toISOString(),
+            affectedServers: servers
+        };
+
+        await executeLocked(maintenancesFilePath, async () => {
+            const list = await loadMaintenancesSafely();
+            list.unshift(newMaintenance);
+            await fs.writeFile(maintenancesFilePath, JSON.stringify(list, null, 2), "utf-8");
+        });
+
+        apiStatusCache = null; // Invalidate status cache
+        res.status(201).json({ success: true, maintenance: newMaintenance });
+    } catch (error) {
+        console.error("Error creating maintenance:", error);
+        res.status(500).json({ success: false, error: "Не удалось запланировать работы." });
+    }
+});
+
+// Delete maintenance (admin)
+app.delete("/api/admin/maintenances/:id", requireAdminAuth, csrfCheck, async (req, res) => {
+    try {
+        const { id } = req.params;
+
+        let deleted = false;
+        await executeLocked(maintenancesFilePath, async () => {
+            const list = await loadMaintenancesSafely();
+            const index = list.findIndex(m => String(m.id) === String(id));
+            if (index !== -1) {
+                list.splice(index, 1);
+                await fs.writeFile(maintenancesFilePath, JSON.stringify(list, null, 2), "utf-8");
+                deleted = true;
+            }
+        });
+
+        if (!deleted) {
+            return res.status(404).json({ success: false, error: "Запланированные работы не найдены." });
+        }
+
+        apiStatusCache = null; // Invalidate status cache
+        res.json({ success: true });
+    } catch (error) {
+        console.error("Error deleting maintenance:", error);
+        res.status(500).json({ success: false, error: "Не удалось удалить запланированные работы." });
     }
 });
 
@@ -793,16 +1097,28 @@ app.post("/api/incidents", async (req, res) => {
         res.status(500).json({ success: false, error: "Произошла ошибка при сохранении инцидента." });
     }
 });
-
-
-
-// API Endpoint to proxy Gatus status securely
 app.get("/api/status", async (req, res) => {
     const nowTime = Date.now();
 
     // 1. Check in-memory cache validity (60s TTL)
     if (apiStatusCache && (nowTime - lastCacheTime < CACHE_TTL_MS)) {
         return res.json(apiStatusCache);
+    }
+
+    let configData = null;
+    try {
+        const configContent = await fs.readFile(configFilePath, "utf-8");
+        configData = JSON.parse(configContent);
+    } catch (err) {
+        configData = {};
+    }
+    const historyDays = configData && configData.historyDays ? Number(configData.historyDays) : 60;
+
+    let maintenances = [];
+    try {
+        maintenances = await loadMaintenancesSafely();
+    } catch (err) {
+        console.warn("Could not load maintenances:", err.message);
     }
 
     const GATUS_API_URL = process.env.GATUS_API_URL || "http://localhost:8080";
@@ -888,13 +1204,44 @@ app.get("/api/status", async (req, res) => {
         // Boundaries for overall uptimes
         const ts24h = nowUnixSec - 24 * 3600;
         const ts7d = nowUnixSec - 7 * 24 * 3600;
-        const ts60d = nowUnixSec - 60 * 24 * 3600;
+        const ts60d = nowUnixSec - historyDays * 24 * 3600;
 
         const downtimeMultiplier = CHECK_INTERVAL_SEC / 60; // 120s -> 2 minutes
 
-        // 1. Generate localDays list (YYYY-MM-DD) for last 60 days in local timezone
+        function getFailedDuringMaintenance(endpointId, startUnixSec, endUnixSec, affectedMaintenances) {
+            let totalFailed = 0;
+            for (const m of affectedMaintenances) {
+                const mStartUnix = Math.floor(new Date(m.startDate).getTime() / 1000);
+                const mEndUnix = Math.floor(new Date(m.endDate).getTime() / 1000);
+                
+                // Intersection of maintenance window [mStartUnix, mEndUnix] and query interval [startUnixSec, endUnixSec]
+                const intersectStartUnix = Math.max(startUnixSec, mStartUnix);
+                const intersectEndUnix = Math.min(endUnixSec, mEndUnix);
+                
+                if (intersectStartUnix < intersectEndUnix) {
+                    const startDb = new Date(intersectStartUnix * 1000).toISOString().substring(0, 19).replace('T', ' ');
+                    const endDb = new Date(intersectEndUnix * 1000).toISOString().substring(0, 19).replace('T', ' ');
+                    
+                    const row = db.prepare(`
+                        SELECT COUNT(*) as failed_count 
+                        FROM endpoint_results 
+                        WHERE endpoint_id = ? 
+                          AND success = 0 
+                          AND substr(timestamp, 1, 19) >= ? 
+                          AND substr(timestamp, 1, 19) <= ?
+                    `).get(endpointId, startDb, endDb);
+                    
+                    if (row) {
+                        totalFailed += row.failed_count;
+                    }
+                }
+            }
+            return totalFailed;
+        }
+
+        // 1. Generate local days list for last historyDays days
         const localDays = [];
-        for (let i = 59; i >= 0; i--) {
+        for (let i = historyDays - 1; i >= 0; i--) {
             const d = new Date();
             d.setDate(d.getDate() - i);
             const year = d.getFullYear();
@@ -905,7 +1252,7 @@ app.get("/api/status", async (req, res) => {
 
         // Calculate start of the oldest day (local time 00:00:00) in UTC unix timestamp (seconds)
         const oldestLocalDate = new Date();
-        oldestLocalDate.setDate(oldestLocalDate.getDate() - 59);
+        oldestLocalDate.setDate(oldestLocalDate.getDate() - (historyDays - 1));
         oldestLocalDate.setHours(0, 0, 0, 0);
         const startUnixTimestampSec = Math.floor(oldestLocalDate.getTime() / 1000);
 
@@ -956,7 +1303,8 @@ app.get("/api/status", async (req, res) => {
               strftime('%Y-%m-%d %H:', datetime(substr(timestamp, 1, 19))) || (CASE WHEN CAST(strftime('%M', datetime(substr(timestamp, 1, 19))) AS INTEGER) >= 30 THEN '30' ELSE '00' END) as local_slot,
               MIN(success) as min_success,
               COUNT(CASE WHEN success = 0 THEN 1 END) as failed_count,
-              COUNT(*) as total_count
+              COUNT(*) as total_count,
+              AVG(duration) as avg_duration
             FROM endpoint_results
             WHERE endpoint_id = ? AND substr(timestamp, 1, 19) >= ?
             GROUP BY local_slot
@@ -997,6 +1345,9 @@ app.get("/api/status", async (req, res) => {
                 downMin: 0
             }));
 
+            // Filter maintenances affecting this server
+            const serviceMaintenances = maintenances.filter(m => m.affectedServers && m.affectedServers.includes(service.name));
+
             if (endpointRow) {
                 const endpointId = endpointRow.endpoint_id;
                 console.log(`[API Status] Aggregating history for service "${service.name}" (ID: ${endpointId})`);
@@ -1004,9 +1355,18 @@ app.get("/api/status", async (req, res) => {
                 // Query overall uptimes
                 const stats = getUptimeStatsStmt.get(ts24h, ts24h, ts7d, ts7d, ts60d, ts60d, endpointId, ts60d);
                 if (stats) {
-                    uptime1d = stats.total_24h > 0 ? Number(((stats.successful_24h / stats.total_24h) * 100).toFixed(2)) : 100.00;
-                    uptime7d = stats.total_7d > 0 ? Number(((stats.successful_7d / stats.total_7d) * 100).toFixed(2)) : 100.00;
-                    uptime60d = stats.total_60d > 0 ? Number(((stats.successful_60d / stats.total_60d) * 100).toFixed(2)) : 100.00;
+                    // Adjust uptimes by treating failed executions during maintenance as successful
+                    const failed24h = getFailedDuringMaintenance(endpointId, ts24h, nowUnixSec, serviceMaintenances);
+                    const failed7d = getFailedDuringMaintenance(endpointId, ts7d, nowUnixSec, serviceMaintenances);
+                    const failed60d = getFailedDuringMaintenance(endpointId, ts60d, nowUnixSec, serviceMaintenances);
+
+                    const successful_24h_adj = Math.min(stats.total_24h, stats.successful_24h + failed24h);
+                    const successful_7d_adj = Math.min(stats.total_7d, stats.successful_7d + failed7d);
+                    const successful_60d_adj = Math.min(stats.total_60d, stats.successful_60d + failed60d);
+
+                    uptime1d = stats.total_24h > 0 ? Number(((successful_24h_adj / stats.total_24h) * 100).toFixed(2)) : 100.00;
+                    uptime7d = stats.total_7d > 0 ? Number(((successful_7d_adj / stats.total_7d) * 100).toFixed(2)) : 100.00;
+                    uptime60d = stats.total_60d > 0 ? Number(((successful_60d_adj / stats.total_60d) * 100).toFixed(2)) : 100.00;
                 }
 
                 // Query and map daily history (local timezone) - query 25h to cover the oldest slot fully
@@ -1033,25 +1393,45 @@ app.get("/api/status", async (req, res) => {
                 });
 
                 day.forEach(item => {
-                    const dbRow = dailyMap.get(item.fullKey);
-                    if (dbRow) {
-                        if (dbRow.failed_count > 0) {
-                            item.status = "down";
-                        } else if (dbRow.total_count > 0) {
-                            item.status = "up";
+                    const slotStartUnix = Math.floor(new Date(item.time).getTime() / 1000);
+                    const slotEndUnix = slotStartUnix + 30 * 60;
+                    
+                    let isMaintenance = false;
+                    for (const m of serviceMaintenances) {
+                        const mStartUnix = Math.floor(new Date(m.startDate).getTime() / 1000);
+                        const mEndUnix = Math.floor(new Date(m.endDate).getTime() / 1000);
+                        if (slotStartUnix < mEndUnix && slotEndUnix > mStartUnix) {
+                            isMaintenance = true;
+                            break;
                         }
-                        item.downMin = dbRow.failed_count * downtimeMultiplier;
+                    }
+
+                    const dbRow = dailyMap.get(item.fullKey);
+                    item.ping = dbRow && dbRow.total_count > 0 ? Math.round(dbRow.avg_duration / 1000000) : null;
+
+                    if (isMaintenance) {
+                        item.status = "maintenance";
+                        item.downMin = 0;
                     } else {
-                        // Fallback to hourly uptime stats if raw result is missing (pruned)
-                        const hourRow = hourlyMap.get(item.fullKey);
-                        if (hourRow && hourRow.total_executions > 0) {
-                            if (hourRow.successful_executions === hourRow.total_executions) {
-                                item.status = "up";
-                                item.downMin = 0;
-                            } else {
+                        if (dbRow) {
+                            if (dbRow.failed_count > 0) {
                                 item.status = "down";
-                                const totalHourDown = (hourRow.total_executions - hourRow.successful_executions) * downtimeMultiplier;
-                                item.downMin = Math.round(totalHourDown / 2);
+                            } else if (dbRow.total_count > 0) {
+                                item.status = "up";
+                            }
+                            item.downMin = dbRow.failed_count * downtimeMultiplier;
+                        } else {
+                            // Fallback to hourly uptime stats if raw result is missing (pruned)
+                            const hourRow = hourlyMap.get(item.fullKey);
+                            if (hourRow && hourRow.total_executions > 0) {
+                                if (hourRow.successful_executions === hourRow.total_executions) {
+                                    item.status = "up";
+                                    item.downMin = 0;
+                                } else {
+                                    item.status = "down";
+                                    const totalHourDown = (hourRow.total_executions - hourRow.successful_executions) * downtimeMultiplier;
+                                    item.downMin = Math.round(totalHourDown / 2);
+                                }
                             }
                         }
                     }
@@ -1064,8 +1444,13 @@ app.get("/api/status", async (req, res) => {
                 month.forEach(item => {
                     const dbRow = monthlyMap.get(item.date);
                     if (dbRow && dbRow.total > 0) {
-                        item.uptime = Number(((dbRow.successful / dbRow.total) * 100).toFixed(1));
-                        item.downMin = (dbRow.total - dbRow.successful) * downtimeMultiplier;
+                        const dayStartUnix = Math.floor(new Date(item.date + 'T00:00:00').getTime() / 1000);
+                        const dayEndUnix = Math.floor(new Date(item.date + 'T23:59:59').getTime() / 1000);
+                        const failedThisDay = getFailedDuringMaintenance(endpointId, dayStartUnix, dayEndUnix, serviceMaintenances);
+
+                        const successful_adj = Math.min(dbRow.total, dbRow.successful + failedThisDay);
+                        item.uptime = Number(((successful_adj / dbRow.total) * 100).toFixed(1));
+                        item.downMin = Math.max(0, (dbRow.total - successful_adj) * downtimeMultiplier);
                     }
                 });
             } else {
@@ -1075,10 +1460,26 @@ app.get("/api/status", async (req, res) => {
 
             // Extract live status parameters (for UI details drawer / status line)
             const lastResult = service.results && service.results[service.results.length - 1];
-            const status = lastResult ? (lastResult.success ? 1 : 0) : (service.results && service.results[0] ? (service.results[0].success ? 1 : 0) : 1);
+            let status = lastResult ? (lastResult.success ? 1 : 0) : (service.results && service.results[0] ? (service.results[0].success ? 1 : 0) : 1);
             const ping = lastResult ? Math.round(lastResult.duration / 1000000) : (service.ping || null);
-            const msg = lastResult ? (lastResult.success ? "Connected" : "Outage detected") : (service.msg || "Connected");
+            let msg = lastResult ? (lastResult.success ? "Connected" : "Outage detected") : (service.msg || "Connected");
             const lastChecked = lastResult ? lastResult.timestamp : (service.lastChecked || new Date().toISOString());
+
+            // Check if currently under active maintenance
+            let isCurrentMaintenance = false;
+            for (const m of serviceMaintenances) {
+                const mStartUnix = Math.floor(new Date(m.startDate).getTime() / 1000);
+                const mEndUnix = Math.floor(new Date(m.endDate).getTime() / 1000);
+                if (nowUnixSec >= mStartUnix && nowUnixSec <= mEndUnix) {
+                    isCurrentMaintenance = true;
+                    break;
+                }
+            }
+
+            if (isCurrentMaintenance) {
+                status = 2; // Maintenance status
+                msg = "Maintenance";
+            }
 
             monitors.push({
                 id: service.name,
@@ -1150,7 +1551,7 @@ app.get("/api/status", async (req, res) => {
                     { pattern: "FL", name: "Финляндия", code: "fi" },
                     { pattern: "FI", name: "Финляндия", code: "fi" },
                     { pattern: "NL", name: "Нидерланды", code: "nl" },
-                    { pattern: "SW", name: "Швеция", code: "se" },
+                    { pattern: "SE", name: "Швеция", code: "se" },
                     { pattern: "SE", name: "Швеция", code: "se" },
                     { pattern: "US", name: "США", code: "us" },
                     { pattern: "GB", name: "Великобритания", code: "gb" },
@@ -1197,7 +1598,8 @@ app.get("/api/status", async (req, res) => {
             config: configData,
             monitors: monitors,
             incidents: incidents,
-            history: history
+            history: history,
+            maintenances: maintenances
         };
 
         // Update cache
@@ -1238,6 +1640,160 @@ app.get("/api/status", async (req, res) => {
     }
 });
 
+
+async function runAutoIncidentWatcher() {
+    try {
+        // Load thresholds from config
+        let complaintThreshold = 3;
+        let autoIncidentSeverity = "degraded";
+        let autoIncidentEnabled = true;
+        try {
+            const configContent = await fs.readFile(configFilePath, "utf-8");
+            const config = JSON.parse(configContent);
+            if (config.autoIncidentEnabled !== undefined) {
+                autoIncidentEnabled = !!config.autoIncidentEnabled;
+            }
+            if (!autoIncidentEnabled) {
+                return; // Watcher is disabled in config
+            }
+            if (config.autoIncidentThreshold !== undefined) {
+                complaintThreshold = Number(config.autoIncidentThreshold) || 3;
+            }
+            if (config.autoIncidentSeverity) {
+                autoIncidentSeverity = config.autoIncidentSeverity;
+            }
+        } catch (e) {
+            // Use defaults
+        }
+
+        // 1. Load tickets
+        let tickets = [];
+        try {
+            const ticketsData = await fs.readFile(ticketsFilePath, "utf-8");
+            tickets = JSON.parse(ticketsData);
+        } catch (e) {
+            tickets = [];
+        }
+        if (!Array.isArray(tickets)) tickets = [];
+
+        // 2. Load incidents
+        let incidents = [];
+        try {
+            const incidentsData = await fs.readFile(incidentsFilePath, "utf-8");
+            incidents = JSON.parse(incidentsData);
+        } catch (e) {
+            incidents = [];
+        }
+        if (!Array.isArray(incidents)) incidents = [];
+
+        const now = Date.now();
+        const timeLimit15m = now - 15 * 60 * 1000;
+        const timeLimit30m = now - 30 * 60 * 1000;
+
+        // --- SECTION A: AUTO-CREATE INCIDENTS ---
+        // Filter active tickets in last 15 minutes
+        const activeTickets15m = tickets.filter(t => {
+            const isRecent = new Date(t.createdAt).getTime() > timeLimit15m;
+            const isActive = t.status === "new" || t.status === "investigating";
+            return isRecent && isActive;
+        });
+
+        // Group by serverId
+        const serverComplaints = {};
+        activeTickets15m.forEach(t => {
+            if (t.serverId) {
+                if (!serverComplaints[t.serverId]) {
+                    serverComplaints[t.serverId] = {
+                        count: 0,
+                        serverName: t.serverName || t.serverId
+                    };
+                }
+                serverComplaints[t.serverId].count++;
+            }
+        });
+
+        let databaseUpdated = false;
+
+        // Check each server for complaint threshold
+        for (const [serverId, info] of Object.entries(serverComplaints)) {
+            if (info.count >= complaintThreshold) {
+                // Check if there is already an active incident for this server
+                const hasActiveIncident = incidents.some(inc => {
+                    const isNotResolved = inc.status !== "resolved";
+                    const affectsThisServer = Array.isArray(inc.affectedServers) && inc.affectedServers.includes(serverId);
+                    return isNotResolved && affectsThisServer;
+                });
+
+                if (!hasActiveIncident) {
+                    console.log(`[Watcher] Threshold exceeded for server ${info.serverName} (${info.count} complaints). Creating auto incident.`);
+                    const newIncident = {
+                        id: "auto-" + Date.now().toString(36) + Math.random().toString(36).substring(2, 5),
+                        title: `Автоматический отчет: сбой сервера ${info.serverName}`,
+                        content: `Система автоматически зафиксировала повышенное количество жалоб от пользователей на сервер ${info.serverName} (${info.count} жалоб за последние 15 минут). Проводится проверка.`,
+                        severity: autoIncidentSeverity,
+                        status: "investigating",
+                        affectedServers: [serverId],
+                        createdAt: new Date().toISOString(),
+                        updatedAt: new Date().toISOString(),
+                        updates: [
+                            {
+                                status: "investigating",
+                                message: "Система зафиксировала аномальное количество жалоб на подключение.",
+                                timestamp: new Date().toISOString()
+                            }
+                        ],
+                        isAuto: true
+                    };
+                    incidents.unshift(newIncident);
+                    databaseUpdated = true;
+                }
+            }
+        }
+
+        // --- SECTION B: AUTO-RESOLVE INCIDENTS ---
+        // For each active auto incident, check if there are any recent tickets in the last 30 minutes
+        for (let i = 0; i < incidents.length; i++) {
+            const inc = incidents[i];
+            if (inc.isAuto && inc.status !== "resolved") {
+                const affected = Array.isArray(inc.affectedServers) ? inc.affectedServers : [];
+                
+                // Count tickets for these servers in the last 30 minutes
+                const recentTicketsCount = tickets.filter(t => {
+                    const isRecent = new Date(t.createdAt).getTime() > timeLimit30m;
+                    const isActive = t.status === "new" || t.status === "investigating";
+                    const isAffected = affected.includes(t.serverId);
+                    return isRecent && isActive && isAffected;
+                }).length;
+
+                if (recentTicketsCount === 0) {
+                    console.log(`[Watcher] No recent complaints for auto incident ${inc.title}. Resolving.`);
+                    inc.status = "resolved";
+                    inc.severity = "operational";
+                    inc.updatedAt = new Date().toISOString();
+                    inc.updates.push({
+                        status: "resolved",
+                        message: "Автоматическое разрешение: жалоб от пользователей больше не поступало. Система переведена в штатный режим.",
+                        timestamp: new Date().toISOString()
+                    });
+                    databaseUpdated = true;
+                }
+            }
+        }
+
+        if (databaseUpdated) {
+            await executeLocked(incidentsFilePath, async () => {
+                await fs.writeFile(incidentsFilePath, JSON.stringify(incidents, null, 2), "utf-8");
+            });
+            apiStatusCache = null; // Invalidate cache
+        }
+    } catch (err) {
+        console.error("[Watcher Error] Error running auto-incident watcher:", err);
+    }
+}
+
+// Start auto-incident watcher
+setInterval(runAutoIncidentWatcher, 60000);
+runAutoIncidentWatcher();
 
 app.listen(PORT, "127.0.0.1", () => {
     console.log(`Uptime Dashboard proxy running on http://127.0.0.1:${PORT}`);

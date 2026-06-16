@@ -14,7 +14,7 @@
     <!-- FontAwesome icons -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <!-- Custom CSS -->
-    <link rel="stylesheet" href="app.css?v=2.0.7">
+    <link rel="stylesheet" href="app.css?v=2.0.8">
 </head>
 
 <body>
@@ -41,6 +41,15 @@
                 </div>
             </div>
         </header>
+
+        <!-- Scheduled Maintenance Banner (hidden by default) -->
+        <div id="maintenance-banner" class="maintenance-banner hidden">
+            <span class="maintenance-icon"><i class="fa-solid fa-wrench"></i></span>
+            <div class="maintenance-banner-content">
+                <span id="maintenance-title-text" class="maintenance-title-text">Планируются технические работы</span>
+                <span id="maintenance-desc-text" class="maintenance-desc-text"></span>
+            </div>
+        </div>
 
         <!-- Announcement Banner (hidden by default) -->
         <div id="announcement-banner" class="announcement-banner hidden">
@@ -144,6 +153,9 @@
                                 <a id="support-email" href="#" class="support-email-btn">
                                     <i class="fa-solid fa-envelope"></i> <span>Email</span>
                                 </a>
+                                <a id="support-kb" href="#" target="_blank" class="support-kb-btn">
+                                    <i class="fa-solid fa-book-open"></i> <span>База знаний</span>
+                                </a>
                             </div>
                         </div>
                         <!-- Honeypot field for spam prevention (hidden from human users) -->
@@ -158,6 +170,20 @@
                             <input type="text" id="ticket-client" name="client" placeholder="Например, tg: @username"
                                 required>
                             <span class="error-text" id="error-client">Пожалуйста, укажите имя или логин</span>
+                        </div>
+
+                        <div class="form-group">
+                            <label>Ваш регион / Город <span class="required">*</span></label>
+                            <div class="custom-chips" id="location-chips">
+                                <button type="button" class="chip" data-value="Москва">Москва</button>
+                                <button type="button" class="chip" data-value="Санкт-Петербург">СПб</button>
+                                <button type="button" class="chip" data-value="Краснодар">Краснодар</button>
+                                <button type="button" class="chip" data-value="Новосибирск">Новосибирск</button>
+                                <button type="button" class="chip" data-value="Владивосток">Владивосток</button>
+                                <button type="button" class="chip" data-value="Другой">Другой</button>
+                            </div>
+                            <input type="hidden" id="ticket-location" name="location" required>
+                            <span class="error-text" id="error-location">Пожалуйста, выберите ваш регион</span>
                         </div>
 
                         <div class="form-group">
@@ -231,7 +257,7 @@
     <div id="global-tooltip" class="global-tooltip hidden"></div>
 
     <!-- Main JavaScript -->
-    <script src="app.js?v=2.0.7"></script>
+    <script src="app.js?v=2.0.8"></script>
 </body>
 
 </html>
